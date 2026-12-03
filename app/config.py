@@ -50,6 +50,11 @@ os.environ['TMP'] = str(FLASK_TEMP_DIR)
 # ==========================================
 os.environ['HF_HOME'] = str(HF_CACHE_DIR)
 os.environ['HUGGINGFACE_HUB_CACHE'] = str(HF_CACHE_DIR / "hub")
+# No Windows, o huggingface_hub tenta criar symlinks ao baixar modelos e
+# exige privilégio de administrador (WinError 1314). Desabilita pra evitar
+# erro na primeira transcrição (baixar o modelo faster-whisper).
+os.environ['HF_HUB_DISABLE_SYMLINKS'] = '1'
+os.environ['SYMLINKS'] = 'false'
 
 # ==========================================
 # GLM 5.2 API (via NVIDIA)
