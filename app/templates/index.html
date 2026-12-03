@@ -15,19 +15,17 @@
     </div>
 
     <div class="wrap">
-        <h1 style="text-align:center; font-size:var(--text-2xl); margin-bottom:var(--space-2); display:flex; align-items:center; justify-content:center; gap:var(--space-2);">
+        <h1 style="text-align:center; font-size:var(--text-3xl); margin-bottom:var(--space-2); display:flex; align-items:center; justify-content:center; gap:var(--space-2); font-weight:700; letter-spacing:-0.02em;">
             🎬 Shorts Maker
-            <span class="badge badge-accent">GLM 5.2</span>
         </h1>
 
-        <p class="subtitle" style="text-align:center; color:var(--color-text-muted); margin-bottom:var(--space-6);">
-            Envie um vídeo (mp4) e a IA vai extrair os melhores trechos como Shorts verticais com legenda automática.
+        <p class="subtitle" style="text-align:center; color:var(--color-text-muted); margin-bottom:var(--space-8); font-size:var(--text-lg);">
+            Envie um vídeo e a IA extrai os melhores trechos como Shorts verticais, com legenda automática.
         </p>
 
-        <!-- BOX DE UPLOAD -->
         <div class="box">
-            <div class="upload-info" style="background:var(--color-surface-hover); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-sm); padding:var(--space-3); margin-bottom:var(--space-4); font-size:var(--text-sm); color:var(--color-text-muted);">
-                ⚠️ <strong>Vídeos grandes</strong> podem demorar alguns minutos para fazer upload. Não feche o navegador durante o processo.
+            <div class="upload-info" style="background:var(--color-surface-hover); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-sm); padding:var(--space-4); margin-bottom:var(--space-5); font-size:var(--text-sm); color:var(--color-text-muted);">
+                ⚠️ Vídeos grandes podem demorar alguns minutos. Não feche o navegador durante o processo.
             </div>
 
             <form action="/upload" method="post" enctype="multipart/form-data" id="upload-form">
@@ -44,42 +42,40 @@
                 <div class="field">
                     <label>Tipo de clipe desejado (opcional)</label>
                     <select name="tone_filter" class="input-field">
-                        <option value="">Qualquer tipo (padrão)</option>
+                        <option value="">Qualquer tipo</option>
                         {% for key, label in category_labels.items() %}
                         <option value="{{ key }}">{{ label }}</option>
                         {% endfor %}
                     </select>
-                    <p class="hint">A IA lê o texto da transcrição pra classificar o tom de cada trecho.</p>
+                    <p class="hint">A IA classifica o tom de cada trecho da transcrição.</p>
                 </div>
 
                 <input type="hidden" name="job_name" id="job-name-field" value="">
                 <button type="button" class="btn btn-primary btn-block" id="btn-start-upload">
-                    🚀 Processar vídeo
+                    Processar vídeo
                 </button>
             </form>
         </div>
 
-        <!-- FEATURES -->
-        <div class="features" style="display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-3); margin-top:var(--space-6); padding-top:var(--space-4); border-top:var(--border-width) solid var(--color-border); text-align:center;">
-            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
-                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">🧠</span>
-                IA GLM 5.2
+        <div class="features" style="display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-4); margin-top:var(--space-8);">
+            <div style="text-align:center;">
+                <div style="font-size:2rem; margin-bottom:var(--space-2);">🧠</div>
+                <div style="font-size:var(--text-sm); color:var(--color-text-muted);">IA GLM 5.2</div>
             </div>
-            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
-                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">⚡</span>
-                Processamento Local
+            <div style="text-align:center;">
+                <div style="font-size:2rem; margin-bottom:var(--space-2);">⚡</div>
+                <div style="font-size:var(--text-sm); color:var(--color-text-muted);">Processamento Local</div>
             </div>
-            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
-                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">🎯</span>
-                Clipes Inteligentes
+            <div style="text-align:center;">
+                <div style="font-size:2rem; margin-bottom:var(--space-2);">🎯</div>
+                <div style="font-size:var(--text-sm); color:var(--color-text-muted);">Clipes Inteligentes</div>
             </div>
         </div>
 
-        <!-- JOBS RECENTES -->
         {% if jobs %}
         <div class="jobs">
-            <div class="jobs-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3);">
-                <h2 style="font-size:var(--text-lg); color:var(--color-text);">📋 Jobs recentes</h2>
+            <div class="jobs-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-4);">
+                <h2 style="font-size:var(--text-lg); color:var(--color-text);">Jobs recentes</h2>
                 <form method="post" action="/jobs/delete_all" id="clear-all-form" style="margin:0;">
                     <button type="submit" class="btn btn-sm btn-danger">🗑️ Limpar tudo</button>
                 </form>
@@ -103,7 +99,6 @@
 
     </div>
 
-    <!-- MODAL: NOME DO CLIPE (antes de começar o job) -->
     <div class="modal-overlay" id="modal-job-name">
         <div class="modal-box">
             <span class="modal-icon">🏷️</span>
@@ -112,12 +107,11 @@
             <input type="text" id="job-name-input" class="input-field" placeholder="ex: live sexta-feira, corte podcast..." maxlength="80">
             <div class="modal-actions">
                 <button class="btn btn-ghost" onclick="closeJobNameModal()">Cancelar</button>
-                <button class="btn btn-primary" id="btn-confirm-job-name">Começar 🚀</button>
+                <button class="btn btn-primary" id="btn-confirm-job-name">Começar</button>
             </div>
         </div>
     </div>
 
-    <!-- MODAL CONFIRM -->
     <div class="modal-overlay" id="modal-confirm">
         <div class="modal-box">
             <span class="modal-icon">⚠️</span>
@@ -131,9 +125,6 @@
     </div>
 
     <script>
-        // ==========================================
-        // MODAL DE NOME DO JOB (antes de enviar o upload)
-        // ==========================================
         (function () {
             var uploadForm = document.getElementById('upload-form');
             var startBtn = document.getElementById('btn-start-upload');

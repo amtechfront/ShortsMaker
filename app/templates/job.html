@@ -85,24 +85,27 @@
         {% endfor %}
       </div>
       {% elif job.status == 'done' %}
-      <div class="empty-state" style="text-align:center; padding:var(--space-8) var(--space-4); color:var(--color-text-muted);">
-        <span style="font-size:var(--text-2xl); display:block; margin-bottom:var(--space-3);">😕</span>
+      <div class="empty-state" style="text-align:center; padding:var(--space-10) var(--space-4); color:var(--color-text-muted);">
+        <span style="font-size:var(--text-3xl); display:block; margin-bottom:var(--space-3);">😕</span>
         <p>Nenhum clipe foi gerado. Tente com outro vídeo.</p>
       </div>
       {% endif %}
 
       {% if job.status == 'error' %}
       <div class="msg msg-error">
-        <strong>❌ Erro no processamento</strong>
-        <p>{{ job.error or 'Erro desconhecido' }}</p>
+        <span class="emoji">❌</span>
+        <div>
+          <strong>Erro no processamento</strong>
+          <p>{{ job.error or 'Erro desconhecido' }}</p>
+        </div>
       </div>
       {% endif %}
     </div>
 
     {% if job.status in ['done', 'error'] %}
-    <div class="reprocess-actions" style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin-top:var(--space-5);">
+    <div class="reprocess-actions" style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin-top:var(--space-6);">
       <form method="post" action="/job/{{ job_id }}/reprocess_clips" style="margin:0; display:flex; align-items:center; gap:var(--space-2);">
-        <button type="submit" class="btn btn-ghost btn-sm" title="Roda de novo só a seleção de clipes + renderização, substituindo os atuais (reaproveita a transcrição -- pula o Whisper)">
+        <button type="submit" class="btn btn-ghost btn-sm" title="Roda de novo só a seleção de clipes + renderização, substituindo os atuais (reaproveita a transcrição)">
           🔁 Reprocessar clipes (substitui os atuais)
         </button>
       </form>
@@ -112,19 +115,18 @@
         <input type="number" name="num_clips" id="more-clips-count" value="10" min="1" max="20"
                class="input-field" style="width:70px;">
         <button type="submit" class="btn btn-sm btn-ghost"
-                title="Gera clipes NOVOS e diferentes, evitando repetir os trechos já usados -- reaproveita a transcrição (pula o Whisper) e mantém os clipes que já existem">
+                title="Gera clipes NOVOS e diferentes, evitando repetir os trechos já usados">
           ➕ clipes novos (mantém os atuais)
         </button>
       </form>
     </div>
     {% endif %}
 
-    <a href="/" class="btn btn-ghost" style="margin-top:var(--space-5); display:inline-flex;">← Voltar para página inicial</a>
+    <a href="/" class="btn btn-ghost" style="margin-top:var(--space-6); display:inline-flex;">← Voltar para página inicial</a>
     <form method="post" action="/job/{{ job_id }}/delete" style="display:inline; margin-top:var(--space-2);" id="delete-job-form" data-status="{{ job.status }}">
       <button type="button" class="btn btn-sm btn-danger" id="delete-job-btn">🗑️ Apagar este job</button>
     </form>
 
-    <!-- MODAL CONFIRM -->
     <div class="modal-overlay" id="modal-confirm">
       <div class="modal-box">
         <span class="modal-icon">⚠️</span>

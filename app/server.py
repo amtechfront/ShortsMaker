@@ -16,6 +16,8 @@ from werkzeug.exceptions import ClientDisconnected, HTTPException
 from app import config
 from app.state import jobs, save_jobs
 
+JOBS_FILE = config.PROJECT_DIR / "jobs.json"
+
 # ==========================================
 # CONFIGURAÇÃO DO FLASK (RAIZ DO PROJETO)
 # ==========================================
@@ -58,6 +60,10 @@ app.register_blueprint(sfx_bp)
 @app.context_processor
 def inject_jobs():
     return {'jobs': jobs}
+
+
+def create_app():
+    return app
 
 
 # ==========================================

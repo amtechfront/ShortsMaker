@@ -16,14 +16,14 @@
     </div>
 
     <h1>🔊 Biblioteca de Áudios</h1>
-    <p class="subtitle">Envie efeitos sonoros (memes, whoosh, etc) pra usar nos cortes. Depois é só escolher qual e em que segundo inserir na hora de editar um clipe.</p>
+    <p class="subtitle">Envie efeitos sonoros (memes, whoosh, etc) pra usar nos cortes.</p>
 
     <div class="box">
       <form method="post" action="/sfx/upload" enctype="multipart/form-data">
         <div class="field">
           <label>Arquivo(s) de áudio</label>
           <input type="file" name="audio_files" accept=".mp3,.wav,.m4a,.ogg" multiple required>
-          <p class="hint">Formatos aceitos: mp3, wav, m4a, ogg. Pode selecionar vários arquivos de uma vez.</p>
+          <p class="hint">Formatos aceitos: mp3, wav, m4a, ogg. Pode selecionar vários de uma vez.</p>
         </div>
         <button type="submit" class="btn btn-primary btn-block">⬆️ Enviar áudio(s)</button>
       </form>
@@ -40,7 +40,7 @@
       </div>
       {% endfor %}
     {% else %}
-    <div class="empty-state" style="text-align:center; padding:var(--space-8) var(--space-4); color:var(--color-text-muted);">
+    <div class="empty-state" style="text-align:center; padding:var(--space-10) var(--space-4); color:var(--color-text-muted);">
       <p>Nenhum áudio na biblioteca ainda. Envie um acima pra começar.</p>
     </div>
     {% endif %}

@@ -1,62 +1,68 @@
 /* ==========================================================================
-   Shorts Maker — Design System unificado
-   Substitui todo o CSS disperso: style.css, edit_clip.css e <style> inline
-   em job.html, settings.html, sfx.html, clip_download.html, edit_clip.html.
+   Shorts Maker — Design System v2
+   Princípios: ui-ux-pro-max, frontend-design, design-taste-frontend,
+   design-system, web-design-guidelines.
    ========================================================================== */
 
-/* ---------- Tokens ---------- */
+/* ---------- Design Tokens ---------- */
 :root {
-  /* Cores */
-  --color-bg: #0a0a0a;
-  --color-surface: #131313;
-  --color-surface-hover: #1a1a1a;
-  --color-border: #222;
-  --color-border-focus: #ff9f00;
-  --color-text: #e8e8e8;
-  --color-text-muted: #888;
-  --color-text-dim: #555;
+  /* Cores — identidade própria: âmbar/creme escuro, não o azul genérico */
+  --color-bg: #0b0c0d;
+  --color-surface: #121417;
+  --color-surface-hover: #1a1d21;
+  --color-border: #23262b;
+  --color-border-focus: #d97706;
+  --color-text: #eaeaea;
+  --color-text-muted: #8b8f96;
+  --color-text-dim: #565a61;
 
-  --color-accent: #ff9f00;
-  --color-accent-hover: #e88a00;
-  --color-accent-glow: rgba(255, 159, 0, 0.25);
+  /* Acento âmbar quente (distinto do azul padrão) */
+  --color-accent: #d97706;
+  --color-accent-hover: #b45309;
+  --color-accent-glow: rgba(217, 119, 6, 0.18);
+  --color-accent-soft: rgba(217, 119, 6, 0.08);
 
   --color-success: #22c55e;
   --color-success-bg: #0b3a1a;
   --color-success-border: #1a5c2a;
+
   --color-warning: #f59e0b;
   --color-error: #ef4444;
-  --color-error-bg: #5c0b0b;
-  --color-error-border: #ff7d7d;
+  --color-error-bg: #3a1a1a;
+  --color-error-border: #7f1d1d;
 
   /* Dimensões */
-  --radius: 10px;
-  --radius-sm: 6px;
-  --radius-lg: 16px;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-lg: 20px;
   --border-width: 1px;
-  --shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.4);
+  --shadow: 0 8px 24px rgba(0,0,0,0.45);
+  --shadow-lg: 0 20px 40px rgba(0,0,0,0.5);
 
   /* Tipografia */
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-mono: 'Courier New', Courier, monospace;
-  --text-xs: 0.72rem;
-  --text-sm: 0.85rem;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
   --text-base: 0.95rem;
-  --text-lg: 1.1rem;
-  --text-xl: 1.4rem;
-  --text-2xl: 1.8rem;
-  --line-tight: 1.3;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --line-tight: 1.25;
   --line-normal: 1.5;
 
   /* Espaçamento */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --max-width: 640px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --max-width: 720px;
 }
 
 /* ---------- Reset & base ---------- */
@@ -70,7 +76,6 @@
 
 html {
   scroll-behavior: smooth;
-  /* respeita redução de movimento */
 }
 
 body {
@@ -83,6 +88,7 @@ body {
   align-items: center;
   padding: var(--space-6) var(--space-4);
   line-height: var(--line-normal);
+  -webkit-font-smoothing: antialiased;
 }
 
 a {
@@ -94,14 +100,14 @@ a:hover {
   text-decoration: underline;
 }
 
-/* ---------- Layout geral ---------- */
+/* ---------- Layout ---------- */
 .wrap {
   width: 100%;
   max-width: var(--max-width);
 }
 
 .section {
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-8);
 }
 
 /* ---------- Tabs ---------- */
@@ -109,21 +115,21 @@ a:hover {
   display: flex;
   gap: var(--space-1);
   justify-content: center;
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-8);
   border-bottom: var(--border-width) solid var(--color-border);
-  padding-bottom: var(--space-2);
+  padding-bottom: var(--space-3);
   width: 100%;
 }
 
 .tab {
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-5);
   color: var(--color-text-muted);
   text-decoration: none;
   font-weight: 600;
   font-size: var(--text-sm);
   border-bottom: 2px solid transparent;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  transition: color var(--line-tight) ease, border-color var(--line-tight) ease;
+  transition: color 0.2s ease, border-color 0.2s ease;
 }
 
 .tab:hover {
@@ -140,8 +146,8 @@ a:hover {
 /* ---------- Boxes / cards ---------- */
 .box {
   background: var(--color-surface);
-  padding: var(--space-5);
-  border-radius: var(--radius);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
   border: var(--border-width) solid var(--color-border);
   box-shadow: var(--shadow-sm);
 }
@@ -154,9 +160,9 @@ a:hover {
 .box h3 {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.08em;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -164,7 +170,11 @@ a:hover {
 
 /* ---------- Formulários ---------- */
 .field {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.field:last-child {
+  margin-bottom: 0;
 }
 
 .field label {
@@ -172,21 +182,21 @@ a:hover {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   margin-bottom: var(--space-1);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .input-field,
 textarea.input-field,
 select.input-field {
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   background: var(--color-bg);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   color: var(--color-text);
   font-size: var(--text-base);
   font-family: inherit;
-  transition: border-color var(--line-tight) ease, box-shadow var(--line-tight) ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .input-field:focus,
@@ -205,19 +215,19 @@ input[type="range"] {
 
 input[type="file"] {
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   background: var(--color-bg);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   color: var(--color-text);
   cursor: pointer;
 }
 
 input[type="file"]::file-selector-button {
   background: var(--color-accent);
-  color: var(--color-bg);
+  color: #fff;
   border: none;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-weight: 600;
@@ -234,14 +244,14 @@ input[type="file"]::file-selector-button:hover {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   font-family: inherit;
   font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
-  transition: transform var(--line-tight) ease, box-shadow var(--line-tight) ease, filter var(--line-tight) ease;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.15s ease;
   text-decoration: none;
 }
 
@@ -255,12 +265,12 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
   color: #fff;
 }
 
 .btn-primary:hover {
-  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+  box-shadow: 0 10px 25px rgba(217, 119, 6, 0.35);
   filter: brightness(1.05);
 }
 
@@ -270,7 +280,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .btn-success:hover {
-  box-shadow: 0 8px 25px rgba(34, 197, 94, 0.4);
+  box-shadow: 0 10px 25px rgba(34, 197, 94, 0.35);
 }
 
 .btn-ghost {
@@ -293,6 +303,7 @@ input[type="file"]::file-selector-button:hover {
 .btn-danger:hover {
   background: var(--color-error-bg);
   color: #fff;
+  border-color: var(--color-error-border);
 }
 
 .btn-sm {
@@ -311,8 +322,8 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .btn-icon {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -335,7 +346,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .btn-icon:active {
-  transform: scale(0.95);
+  transform: scale(0.92);
 }
 
 /* ---------- Badges ---------- */
@@ -343,14 +354,14 @@ input[type="file"]::file-selector-button:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: 3px var(--space-3);
   border-radius: 999px;
   font-size: var(--text-xs);
   font-weight: 600;
 }
 
 .badge-accent {
-  background: var(--color-accent-glow);
+  background: var(--color-accent-soft);
   color: var(--color-accent);
 }
 
@@ -371,11 +382,19 @@ input[type="file"]::file-selector-button:hover {
 
 /* ---------- Mensagens / status ---------- */
 .msg {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
+  padding: var(--space-4);
+  border-radius: var(--radius);
   font-size: var(--text-sm);
   margin-bottom: var(--space-4);
   border: var(--border-width) solid transparent;
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.msg .emoji {
+  font-size: var(--text-base);
+  line-height: 1;
 }
 
 .msg-success {
@@ -405,7 +424,7 @@ input[type="file"]::file-selector-button:hover {
   border: var(--border-width) solid var(--color-success-border);
   color: var(--color-success);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   font-size: var(--text-sm);
   margin-bottom: var(--space-4);
   display: none;
@@ -423,7 +442,7 @@ input[type="file"]::file-selector-button:hover {
   line-height: 1.4;
 }
 
-/* ---------- Tabelas e listas ---------- */
+/* ---------- Lista / Jobs ---------- */
 .job-row,
 .file-row {
   display: flex;
@@ -434,6 +453,12 @@ input[type="file"]::file-selector-button:hover {
   border-radius: var(--radius);
   border: var(--border-width) solid var(--color-border);
   margin-bottom: var(--space-2);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.job-row:hover,
+.file-row:hover {
+  border-color: var(--color-border-focus);
 }
 
 .job-link {
@@ -452,7 +477,7 @@ input[type="file"]::file-selector-button:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -460,17 +485,17 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .status-processing {
-  background: #5c4a00;
-  color: #ffd24d;
+  background: #453a00;
+  color: #fcd34d;
 }
 
 .status-done {
-  background: #0b5c1a;
+  background: #0b3a1a;
   color: #7dffa1;
 }
 
 .status-error {
-  background: #5c0b0b;
+  background: #3a1a1a;
   color: #ff7d7d;
 }
 
@@ -482,11 +507,8 @@ input[type="file"]::file-selector-button:hover {
 /* ---------- Modais ---------- */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(8px);
   display: none;
   align-items: center;
@@ -503,12 +525,12 @@ input[type="file"]::file-selector-button:hover {
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-6) var(--space-5);
+  padding: var(--space-8) var(--space-6);
   max-width: 480px;
   width: 100%;
   text-align: center;
-  animation: modalFadeIn 0.25s ease;
-  box-shadow: var(--shadow);
+  animation: modalFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: var(--shadow-lg);
 }
 
 @keyframes modalFadeIn {
@@ -517,13 +539,13 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .modal-box .modal-icon {
-  font-size: 48px;
+  font-size: 56px;
   display: block;
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
 }
 
 .modal-box h3 {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   color: var(--color-text);
   margin-bottom: var(--space-2);
 }
@@ -531,7 +553,7 @@ input[type="file"]::file-selector-button:hover {
 .modal-box p {
   color: var(--color-text-muted);
   font-size: var(--text-base);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-6);
   line-height: 1.5;
 }
 
@@ -578,16 +600,16 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .log-entry .level.info   { background: #1a3a5a; color: #4da3ff; }
-.log-entry .level.success { background: #1a4a1a; color: var(--color-success); }
-.log-entry .level.error   { background: #4a1a1a; color: var(--color-error); }
-.log-entry .level.warning { background: #4a3a1a; color: #ffd24d; }
-.log-entry .level.progress{ background: #2a2a4a; color: #9b7dff; }
+.log-entry .level.success { background: #1a4a1a; color: #22c55e; }
+.log-entry .level.error   { background: #4a1a1a; color: #ef4444; }
+.log-entry .level.warning { background: #4a3a1a; color: #f59e0b; }
+.log-entry .level.progress{ background: #2a2a4a; color: #a78bfa; }
 
 /* ---------- Progresso ---------- */
 .progress-container {
   background: var(--color-surface);
   border-radius: var(--radius);
-  padding: var(--space-5);
+  padding: var(--space-6);
   border: var(--border-width) solid var(--color-border);
 }
 
@@ -604,7 +626,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .progress-percent {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 700;
   color: var(--color-accent);
 }
@@ -619,7 +641,7 @@ input[type="file"]::file-selector-button:hover {
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #667eea, #764ba2);
+  background: linear-gradient(90deg, var(--color-accent), #b45309);
   width: 0%;
   border-radius: var(--radius-sm);
   transition: width 0.5s ease;
@@ -649,24 +671,25 @@ input[type="file"]::file-selector-button:hover {
 /* ---------- Clipes (grid) ---------- */
 .clips-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-5);
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-5);
+  margin-top: var(--space-6);
 }
 
 .clip-card {
   background: var(--color-surface);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);
-  transition: transform var(--line-tight) ease, border-color var(--line-tight) ease;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   display: flex;
   flex-direction: column;
 }
 
 .clip-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-4px);
   border-color: var(--color-border-focus);
+  box-shadow: var(--shadow);
 }
 
 .clip-card video {
@@ -678,7 +701,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .clip-card .info {
-  padding: var(--space-4);
+  padding: var(--space-5);
 }
 
 .clip-card h3 {
@@ -690,7 +713,7 @@ input[type="file"]::file-selector-button:hover {
 .clip-card .meta {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
 .clip-card .reason {
@@ -705,7 +728,7 @@ input[type="file"]::file-selector-button:hover {
 .clip-actions {
   display: flex;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
   flex-wrap: wrap;
 }
 
@@ -714,7 +737,7 @@ input[type="file"]::file-selector-button:hover {
   font-size: var(--text-xs);
   background: var(--color-surface-hover);
   color: var(--color-accent);
-  padding: 2px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
   margin-bottom: var(--space-3);
 }
@@ -734,7 +757,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .editor-topbar .back-link {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   color: var(--color-text-muted);
   text-decoration: none;
 }
@@ -765,7 +788,7 @@ input[type="file"]::file-selector-button:hover {
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  margin: var(--space-4) 0;
+  margin: var(--space-5) 0;
   padding: var(--space-2) 0;
   border-top: var(--border-width) solid var(--color-border);
   border-bottom: var(--border-width) solid var(--color-border);
@@ -799,7 +822,7 @@ input[type="file"]::file-selector-button:hover {
 
 /* ---------- Timeline ---------- */
 .timeline-container {
-  margin: var(--space-3) 0 var(--space-2);
+  margin: var(--space-4) 0 var(--space-2);
   padding: var(--space-2) 0;
   user-select: none;
 }
@@ -809,13 +832,13 @@ input[type="file"]::file-selector-button:hover {
   border-radius: var(--radius-sm);
   padding: var(--space-3) var(--space-2);
   position: relative;
-  height: 60px;
+  height: 64px;
   border: var(--border-width) solid var(--color-border);
 }
 
 .timeline-track {
   position: relative;
-  height: 30px;
+  height: 32px;
   background: var(--color-surface);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -826,9 +849,9 @@ input[type="file"]::file-selector-button:hover {
   position: absolute;
   top: 0;
   height: 100%;
-  background: rgba(255, 159, 0, 0.2);
+  background: rgba(217, 119, 6, 0.15);
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 159, 0, 0.35);
+  border: 1px solid rgba(217, 119, 6, 0.35);
   pointer-events: none;
 }
 
@@ -836,8 +859,8 @@ input[type="file"]::file-selector-button:hover {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 26px;
-  height: 42px;
+  width: 28px;
+  height: 44px;
   border-radius: var(--radius-sm);
   cursor: ew-resize;
   display: flex;
@@ -848,7 +871,7 @@ input[type="file"]::file-selector-button:hover {
   font-weight: 700;
   user-select: none;
   z-index: 5;
-  transition: box-shadow var(--line-tight) ease, transform var(--line-tight) ease;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
   touch-action: none;
   border: 2px solid var(--color-accent);
   background: var(--color-accent);
@@ -859,15 +882,15 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .timeline-handle.start { left: 0%; }
-.timeline-handle.end { right: 0%; background: #ff6b6b; border-color: #ff6b6b; color: #000; }
+.timeline-handle.end { right: 0%; background: #ef4444; border-color: #ef4444; color: #000; }
 
 .timeline-handle:active {
   transform: translateY(-50%) scale(1.15);
-  box-shadow: 0 0 30px rgba(255, 159, 0, 0.5);
+  box-shadow: 0 0 30px rgba(217, 119, 6, 0.5);
 }
 
 .timeline-handle.end:active {
-  box-shadow: 0 0 30px rgba(255, 107, 107, 0.5);
+  box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
 }
 
 .timeline-markers {
@@ -930,7 +953,7 @@ input[type="file"]::file-selector-button:hover {
   top: 0;
   bottom: 0;
   width: 20px;
-  background: rgba(255, 159, 0, 0.8);
+  background: rgba(217, 119, 6, 0.8);
   border-radius: var(--radius-sm);
   cursor: ew-resize;
   display: flex;
@@ -966,8 +989,8 @@ input[type="file"]::file-selector-button:hover {
   position: absolute;
   top: 6px;
   height: 36px;
-  background: rgba(255, 159, 0, 0.1);
-  border: 1px solid rgba(255, 159, 0, 0.2);
+  background: rgba(217, 119, 6, 0.1);
+  border: 1px solid rgba(217, 119, 6, 0.2);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
@@ -981,7 +1004,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .word-chip:hover {
-  background: rgba(255, 159, 0, 0.25);
+  background: rgba(217, 119, 6, 0.25);
   border-color: var(--color-accent);
   z-index: 2;
 }
@@ -1215,6 +1238,3 @@ input[type="file"]::file-selector-button:hover {
     grid-template-columns: 1fr;
   }
 }
-
-/* ---------- Sem JS fallback ---------- */
-.no-js .js-only { display: none !important; }

@@ -49,12 +49,12 @@
           <input type="text" name="api_key_model_{{ i + 1 }}" value="{{ api_key_models[i] }}"
                  placeholder="Deixe em branco pra usar o Modelo padrão acima">
           <p class="hint" style="margin-top: var(--space-1);">
-            Preenche só se essa chave for de uma conta com liberação pra um modelo diferente do padrão (ex: chave de outra conta NVIDIA liberada só pro nvidia/nemotron-3-ultra).
+            Preenche só se essa chave for de uma conta com liberação pra um modelo diferente do padrão.
           </p>
         </div>
         {% endfor %}
         <p class="hint" style="margin-top: var(--space-4);">
-          Preencha pelo menos a Chave 1. As chaves 2 e 3 são opcionais — só ajudam se você tiver mais de uma conta/API gratuita pra rotação. Campos vazios mantêm o valor já salvo.
+          Preencha pelo menos a Chave 1. As chaves 2 e 3 são opcionais. Campos vazios mantêm o valor já salvo.
         </p>
 
         <button type="submit" class="btn btn-primary btn-block" style="margin-top:var(--space-5);">💾 Salvar configurações</button>

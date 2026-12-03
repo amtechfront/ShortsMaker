@@ -23,6 +23,8 @@ import traceback
 from datetime import datetime
 from werkzeug.exceptions import ClientDisconnected
 
+upload_bp = Blueprint('upload', __name__)
+
 RATE_LIMIT_WINDOW = 3600
 RATE_LIMIT_MAX_REQUESTS = 50
 rate_limit_store = {}
