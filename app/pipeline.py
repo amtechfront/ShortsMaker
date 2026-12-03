@@ -14,6 +14,7 @@ from app.transcriber import transcribe
 from app.clip_selector import select_clips
 from app.subtitles import save_ass_file, words_for_range
 from app.renderer import cut_and_reformat
+from app.thumbnails import generate_thumbnail_for_clip
 
 
 def process_video(
@@ -169,6 +170,15 @@ def process_video(
                     output_path=output_path,
                     ass_subtitle_path=ass_path,
                 )
+
+                # Gera thumbnail automático do clipe renderizado
+                try:
+                    generate_thumbnail_for_clip(
+                        {"path": output_path, "title": title},
+                        job_id,
+                    )
+                except Exception as e:
+                    report(f"⚠️ Falha ao gerar thumbnail do clipe {i}: {e}")
 
                 results.append({
                     "index": file_number - 1,

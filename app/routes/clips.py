@@ -16,6 +16,7 @@ from app.utils import (
 from app.subtitles import save_ass_file, words_for_range
 from app.clip_selector import CATEGORY_LABELS, generate_social_caption
 from app.renderer import cut_and_reformat
+from app.thumbnails import generate_thumbnail_for_clip
 
 import json
 import re
@@ -76,8 +77,10 @@ def preview_subtitle(job_id, clip_idx):
             subtitle_margin_v = config.SUBTITLE_MARGIN_V
         subtitle_margin_v = max(0, min(subtitle_margin_v, config.OUTPUT_HEIGHT))
 
+        subtitle_style = request.form.get('subtitle_style', 'padrao') or 'padrao'
+
         ass_path = str(job_temp_dir / f"clip_{clip_idx + 1}_preview.ass")
-        save_ass_file(words, new_start, ass_path, margin_v=subtitle_margin_v)
+        save_ass_file(words, new_start, ass_path, margin_v=subtitle_margin_v, style_name=subtitle_style)
 
         preview_path = str(job_temp_dir / f"clip_{clip_idx + 1}_preview.mp4")
 
@@ -235,10 +238,12 @@ def edit_clip_save(job_id, clip_idx):
             subtitle_margin_v = clip.get('subtitle_margin_v', config.SUBTITLE_MARGIN_V)
         subtitle_margin_v = max(0, min(subtitle_margin_v, config.OUTPUT_HEIGHT))
 
+        subtitle_style = request.form.get('subtitle_style', clip.get('subtitle_style', 'padrao')) or 'padrao'
+
         ass_path = None
         if config.BURN_SUBTITLES:
             ass_path = str(job_temp_dir / f"clip_{clip_idx + 1}.ass")
-            save_ass_file(words, new_start, ass_path, margin_v=subtitle_margin_v)
+            save_ass_file(words, new_start, ass_path, margin_v=subtitle_margin_v, style_name=subtitle_style)
 
         clip['start'] = new_start
         clip['end'] = new_end
@@ -246,6 +251,7 @@ def edit_clip_save(job_id, clip_idx):
         clip['words'] = words
         clip['sfx'] = sfx_entries
         clip['subtitle_margin_v'] = subtitle_margin_v
+        clip['subtitle_style'] = subtitle_style
 
         try:
             clip['zoom_start'] = float(request.form.get('zoom_start', clip.get('zoom_start', 1.12)))
@@ -325,6 +331,15 @@ def edit_clip_save(job_id, clip_idx):
             crop_mode=clip['crop_mode'],
             crop_pan=clip['crop_pan'],
         )
+
+        # Gera thumbnail automático do clipe editado
+        try:
+            generate_thumbnail_for_clip(
+                {"path": output_path, "title": clip.get('title', '')},
+                job_id,
+            )
+        except Exception as e:
+            print(f"⚠️ Falha ao gerar thumbnail do clipe editado {clip_idx}: {e}")
 
         clip['rendered_at'] = int(time.time())
 
@@ -467,3 +482,23 @@ def serve_clip_thumbnail(job_id, clip_idx, thumb_idx):
     except ValueError:
         return "Caminho inválido", 400
     return send_from_directory(out_dir, thumb_path.name)
+
+
+@clips_bp.route('/output/<job_id>/thumbs/<filename>')
+def serve_clip_thumb_file(job_id, filename):
+    """Serve o thumbnail automático gerado pro clipe (pasta OUTPUT_DIR/job_id/thumbs/)."""
+    if not validate_job_id(job_id):
+        return "Job ID inválido", 400
+    from werkzeug.utils import secure_filename
+    safe_filename = secure_filename(filename)
+    if not safe_filename:
+        return "Nome inválido", 400
+    thumb_dir = config.OUTPUT_DIR / job_id / "thumbs"
+    file_path = thumb_dir / safe_filename
+    if not file_path.exists():
+        return "Thumbnail não encontrado", 404
+    try:
+        file_path.resolve().relative_to(thumb_dir.resolve())
+    except ValueError:
+        return "Caminho inválido", 400
+    return send_from_directory(thumb_dir, safe_filename)

@@ -177,6 +177,18 @@
               <span>⬇️ Mais embaixo</span><span id="subtitle-margin-value">320px</span><span>Mais em cima ⬆️</span>
             </div>
           </div>
+          <div class="field" style="margin-top:var(--space-3);">
+            <label>Estilo da legenda</label>
+            <select name="subtitle_style" id="subtitle-style" class="input-field">
+              <option value="padrao" {{ 'selected' if (clip.subtitle_style or 'padrao') == 'padrao' else '' }}>Padrão</option>
+              <option value="reels" {{ 'selected' if clip.subtitle_style == 'reels' else '' }}>Reels / TikTok</option>
+              <option value="podcast" {{ 'selected' if clip.subtitle_style == 'podcast' else '' }}>Podcast / Entrevista</option>
+              <option value="neon" {{ 'selected' if clip.subtitle_style == 'neon' else '' }}>Neon / Games</option>
+              <option value="minimal" {{ 'selected' if clip.subtitle_style == 'minimal' else '' }}>Minimal / Limpo</option>
+              <option value="destaque" {{ 'selected' if clip.subtitle_style == 'destaque' else '' }}>Destaque / Emoji</option>
+            </select>
+            <p class="hint">Escolhe o visual da legenda queimada no vídeo.</p>
+          </div>
           <p class="hint">Suba a legenda se ela estiver ficando em cima da descrição/@usuário no TikTok/Reels.</p>
         </div>
 

@@ -6,6 +6,7 @@ Estilo: uma "janela" pequena de 3-5 palavras por vez, centralizada,
 efeito de destaque na palavra atual (estilo karaokê/CapCut).
 """
 from app import config
+from app.styles import get_style, SubtitleStyle
 import re
 import unicodedata
 
@@ -30,8 +31,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,8,0,2,50,50,{margin_v},1
-Style: Highlight,{font},{size},&H0000D7FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,8,0,2,50,50,{margin_v},1
+Style: Default,{font},{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{alignment},{margin_l},{margin_r},{margin_v},1
+Style: Highlight,{font},{size},&H0000D7FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,{outline},{shadow},{alignment},{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -136,15 +137,27 @@ def _assign_speaker_slots(words: list[dict]) -> list[int]:
     return slots
 
 
-def generate_ass(words_in_clip: list[dict], clip_start_offset: float, margin_v: int | None = None) -> str:
+def generate_ass(words_in_clip: list[dict], clip_start_offset: float, margin_v: int | None = None, style: SubtitleStyle | None = None) -> str:
     """
     words_in_clip: lista de palavras (word, start, end) já em tempo absoluto do vídeo original.
     clip_start_offset: tempo de início do clipe no vídeo original, pra recalcular tempo relativo.
     margin_v: distância da legenda até a base do vídeo, em pixels (quanto maior, mais
       pra cima fica). Se não informado, usa config.SUBTITLE_MARGIN_V.
+    style: SubtitleStyle opcional (preset). Se fornecido, sobrescreve fonte, tamanho,
+      cores, borda, sombra, alinhamento e margens no ASS.
     """
     if margin_v is None:
         margin_v = config.SUBTITLE_MARGIN_V
+
+    # Aplica estilo se fornecido
+    font = style.font_name if style else config.SUBTITLE_FONT_NAME
+    size = style.font_size if style else config.SUBTITLE_FONT_SIZE
+    outline = style.outline if style else 8
+    shadow = style.shadow if style else 0
+    alignment = style.alignment if style else 2
+    margin_l = style.margin_l if style else 50
+    margin_r = style.margin_r if style else 50
+    margin_v = style.margin_v if style else int(margin_v)
 
     events = []
 
@@ -196,15 +209,27 @@ def generate_ass(words_in_clip: list[dict], clip_start_offset: float, margin_v: 
     header = ASS_HEADER.format(
         width=config.OUTPUT_WIDTH,
         height=config.OUTPUT_HEIGHT,
-        font=config.SUBTITLE_FONT_NAME,
-        size=config.SUBTITLE_FONT_SIZE,
+        font=font,
+        size=size,
+        outline=outline,
+        shadow=shadow,
+        alignment=alignment,
+        margin_l=margin_l,
+        margin_r=margin_r,
         margin_v=int(margin_v),
     )
     return header + "\n".join(events) + "\n"
 
 
-def save_ass_file(words_in_clip: list[dict], clip_start_offset: float, output_path: str, margin_v: int | None = None):
-    content = generate_ass(words_in_clip, clip_start_offset, margin_v=margin_v)
+def save_ass_file(words_in_clip: list[dict], clip_start_offset: float, output_path: str, margin_v: int | None = None, style_name: str | None = None):
+    """
+    Salva arquivo .ass com estilo opcional.
+    style_name: chave de um preset em app/styles.PRESETS (ex: "reels", "podcast", "neon").
+    Se None, usa o estilo padrão do config.
+    """
+    style = get_style(style_name) if style_name else None
+    effective_margin_v = style.margin_v if style else (margin_v or config.SUBTITLE_MARGIN_V)
+    content = generate_ass(words_in_clip, clip_start_offset, margin_v=effective_margin_v, style=style)
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(content)
     return output_path
