@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Biblioteca de Áudios - Shorts Maker</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <div class="wrap">
+    <div class="tabs">
+      <a href="/" class="tab">📤 Upload</a>
+      <a href="/settings" class="tab">⚙️ API</a>
+      <a href="/sfx" class="tab active">🔊 Áudios</a>
+    </div>
+
+    <h1>🔊 Biblioteca de Áudios</h1>
+    <p class="subtitle">Envie efeitos sonoros (memes, whoosh, etc) pra usar nos cortes. Depois é só escolher qual e em que segundo inserir na hora de editar um clipe.</p>
+
+    <div class="box">
+      <form method="post" action="/sfx/upload" enctype="multipart/form-data">
+        <div class="field">
+          <label>Arquivo(s) de áudio</label>
+          <input type="file" name="audio_files" accept=".mp3,.wav,.m4a,.ogg" multiple required>
+          <p class="hint">Formatos aceitos: mp3, wav, m4a, ogg. Pode selecionar vários arquivos de uma vez.</p>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">⬆️ Enviar áudio(s)</button>
+      </form>
+    </div>
+
+    {% if files %}
+      {% for f in files %}
+      <div class="file-row">
+        <span class="name">{{ f }}</span>
+        <audio controls preload="none" src="/sfx/file/{{ f }}"></audio>
+        <form method="post" action="/sfx/delete/{{ f }}" onsubmit="return confirm('Apagar {{ f }}?');" style="margin:0;">
+          <button type="submit" class="btn btn-sm btn-danger">🗑️</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% else %}
+    <div class="empty-state" style="text-align:center; padding:var(--space-8) var(--space-4); color:var(--color-text-muted);">
+      <p>Nenhum áudio na biblioteca ainda. Envie um acima pra começar.</p>
+    </div>
+    {% endif %}
+  </div>
+
+</body>
+</html>

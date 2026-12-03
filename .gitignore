@@ -1,0 +1,39 @@
+# Secrets e ambiente
+.env
+.env.local
+.env.*.local
+
+# Dados locais do app (não versionar)
+jobs.json
+settings.json
+
+# Python
+__pycache__/
+*.py[c]
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build / temp
+.next/
+*.log
+temp/
+output/
+input/
+flask_temp/
+hf_cache/

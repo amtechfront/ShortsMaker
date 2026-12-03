@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job {{ job_id }} - Shorts Maker</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <div class="wrap">
+    <div class="editor-topbar">
+      <a href="/" class="back-link">← voltar</a>
+      <div class="editor-title">
+        <strong>{{ job.job_name or ('Job #' ~ job_id) }}</strong>
+        {% if job.job_name %}
+        <span class="job-id">#{{ job_id }}</span>
+        {% endif %}
+      </div>
+      <span id="status-badge" class="status status-{{ job.status }}">{{ job.status }}</span>
+    </div>
+
+    <div class="progress-container">
+      <div class="progress-header">
+        <span class="progress-label">📊 Progresso</span>
+        <span class="progress-percent" id="progress-percent">{{ job.progress or 0 }}%</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill" style="width: {{ job.progress or 0 }}%"></div>
+      </div>
+      <div class="progress-message" id="progress-message">
+        <span class="emoji">⏳</span>
+        <span id="progress-text">{% if job.log %}{{ job.log[-1] if job.log else 'Aguardando...' }}{% else %}Aguardando...{% endif %}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted);">
+        <span id="time-elapsed">⏱️ Tempo: 00:00</span>
+        <span id="log-count">📝 0 logs</span>
+      </div>
+    </div>
+
+    <div class="log-container">
+      <div class="log-header">
+        <h3>📋 Log em tempo real</h3>
+        <span class="log-count" id="log-count-badge">0 entradas</span>
+      </div>
+      <div class="log" id="log">
+        {% for line in job.log %}
+        <div class="log-entry">{{ line }}</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div id="clips-container">
+      {% if job.status == 'done' and job.result and job.result.clips %}
+      <div class="clips-grid">
+        {% for clip in job.result.clips %}
+        <div class="clip-card">
+          <video controls preload="metadata" src="/output/{{ job_id }}/{{ clip.file }}?v={{ clip.rendered_at or 0 }}"></video>
+          <div class="info">
+            <h3>{{ clip.title or 'Sem título' }}</h3>
+            {% if clip.category %}
+            {% set category_display = {
+              'engracado': '😂 Engraçado', 'serio': '🎯 Sério', 'emocionante': '🥹 Emocionante',
+              'polemico': '🔥 Polêmico', 'surpreendente': '😲 Surpreendente', 'motivacional': '💪 Motivacional'
+            } %}
+            <span class="category-tag">{{ category_display.get(clip.category, clip.category) }}</span>
+            {% endif %}
+            <div class="meta">⏱️ {{ clip.duration }}s · {{ clip.start }}s - {{ clip.end }}s</div>
+            {% if clip.hook %}
+            <div class="meta">🪝 {{ clip.hook }}</div>
+            {% endif %}
+            <div class="reason">💡 {{ clip.reason or 'Trecho selecionado pela IA' }}</div>
+            {% if clip.social_title or clip.social_description %}
+            <div class="reason" style="border-top:var(--border-width) solid var(--color-border); margin-top:var(--space-3); padding-top:var(--space-3);">
+              {% if clip.social_title %}<strong style="color:var(--color-text); font-style:normal;">📱 {{ clip.social_title }}</strong><br>{% endif %}
+              {% if clip.social_description %}{{ clip.social_description }}{% endif %}
+            </div>
+            {% endif %}
+            <div class="clip-actions">
+              <a href="/output/{{ job_id }}/{{ clip.file }}" class="btn btn-sm btn-primary" download>⬇️ Download</a>
+              <a href="/job/{{ job_id }}/clip/{{ loop.index0 }}/edit" class="btn btn-sm btn-ghost">✏️ Editar</a>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% elif job.status == 'done' %}
+      <div class="empty-state" style="text-align:center; padding:var(--space-8) var(--space-4); color:var(--color-text-muted);">
+        <span style="font-size:var(--text-2xl); display:block; margin-bottom:var(--space-3);">😕</span>
+        <p>Nenhum clipe foi gerado. Tente com outro vídeo.</p>
+      </div>
+      {% endif %}
+
+      {% if job.status == 'error' %}
+      <div class="msg msg-error">
+        <strong>❌ Erro no processamento</strong>
+        <p>{{ job.error or 'Erro desconhecido' }}</p>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if job.status in ['done', 'error'] %}
+    <div class="reprocess-actions" style="display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin-top:var(--space-5);">
+      <form method="post" action="/job/{{ job_id }}/reprocess_clips" style="margin:0; display:flex; align-items:center; gap:var(--space-2);">
+        <button type="submit" class="btn btn-ghost btn-sm" title="Roda de novo só a seleção de clipes + renderização, substituindo os atuais (reaproveita a transcrição -- pula o Whisper)">
+          🔁 Reprocessar clipes (substitui os atuais)
+        </button>
+      </form>
+
+      <form method="post" action="/job/{{ job_id }}/generate_more_clips" style="margin:0; display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+        <label for="more-clips-count" style="font-size:var(--text-sm); color:var(--color-text-muted);">Gerar mais</label>
+        <input type="number" name="num_clips" id="more-clips-count" value="10" min="1" max="20"
+               class="input-field" style="width:70px;">
+        <button type="submit" class="btn btn-sm btn-ghost"
+                title="Gera clipes NOVOS e diferentes, evitando repetir os trechos já usados -- reaproveita a transcrição (pula o Whisper) e mantém os clipes que já existem">
+          ➕ clipes novos (mantém os atuais)
+        </button>
+      </form>
+    </div>
+    {% endif %}
+
+    <a href="/" class="btn btn-ghost" style="margin-top:var(--space-5); display:inline-flex;">← Voltar para página inicial</a>
+    <form method="post" action="/job/{{ job_id }}/delete" style="display:inline; margin-top:var(--space-2);" id="delete-job-form" data-status="{{ job.status }}">
+      <button type="button" class="btn btn-sm btn-danger" id="delete-job-btn">🗑️ Apagar este job</button>
+    </form>
+
+    <!-- MODAL CONFIRM -->
+    <div class="modal-overlay" id="modal-confirm">
+      <div class="modal-box">
+        <span class="modal-icon">⚠️</span>
+        <h3>Tem certeza?</h3>
+        <p id="modal-message">Apagar o job #{{ job_id }}? Isso remove os arquivos também.</p>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+          <button class="btn btn-danger" onclick="confirmAction()">Sim, apagar</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    var jobId = "{{ job_id }}";
+    var finished = {{ 'true' if job.status in ['done', 'error'] else 'false' }};
+    var logs = {% if job.log %}{{ job.log | tojson }}{% else %}[]{% endif %};
+
+    window.__JOB__ = {
+      jobId: jobId,
+      finished: finished,
+      logs: logs
+    };
+    console.log('✅ Job carregado:', window.__JOB__);
+  </script>
+  <script src="/static/js/main.js"></script>
+</body>
+</html>

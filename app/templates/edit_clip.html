@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Editar Clipe {{ clip_idx + 1 }} - Job {{ job_id }}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <div class="wrap">
+    <div class="editor-topbar">
+      <a href="/job/{{ job_id }}" class="back-link">←</a>
+      <div class="editor-title">
+        <strong>Clipe {{ clip_idx + 1 }}</strong>
+        <span class="job-id">#{{ job_id }}</span>
+      </div>
+    </div>
+
+    <div class="clip-nav">
+      {% if clip_idx > 0 %}
+      <a href="/job/{{ job_id }}/clip/{{ clip_idx - 1 }}/edit" class="nav-btn">← Anterior</a>
+      {% else %}
+      <span class="nav-btn disabled">← Anterior</span>
+      {% endif %}
+      <span class="nav-info">Clipe {{ clip_idx + 1 }} de {{ total_clips }}</span>
+      {% if clip_idx < total_clips - 1 %}
+      <a href="/job/{{ job_id }}/clip/{{ clip_idx + 1 }}/edit" class="nav-btn">Próximo →</a>
+      {% else %}
+      <span class="nav-btn disabled">Próximo →</span>
+      {% endif %}
+    </div>
+
+    <div class="saved-msg {{ 'show' if request.args.get('saved') == '1' else '' }}">
+      ✅ Alterações salvas! Clique em "Renderizar vídeo" quando terminar.
+    </div>
+
+    <form method="post" action="/job/{{ job_id }}/clip/{{ clip_idx }}/edit" id="edit-form">
+      <input type="hidden" name="action" id="action-field" value="render">
+      <input type="hidden" name="sfx_json" id="sfx-json-field" value='{{ (clip.sfx or []) | tojson }}'>
+      <input type="hidden" name="removed_json" id="removed-json-field" value="[]">
+      <input type="hidden" name="added_words_json" id="added-words-json-field" value="[]">
+
+      <div class="box mt-4">
+        <div class="editor-title" style="margin-bottom:var(--space-4); flex-direction:row; justify-content:space-between; align-items:center;">
+          <div>
+            <strong>🎬 Pré-visualização e timeline</strong>
+          </div>
+          <div class="btn-group gap-2">
+            <button type="button" class="btn btn-icon btn-sm" onclick="markTime('clip_start')" title="Marcar início">⏱️ IN</button>
+            <button type="button" class="btn btn-icon btn-sm" onclick="markTime('clip_end')" title="Marcar fim">⏱️ OUT</button>
+            <button type="button" class="btn btn-icon btn-sm" onclick="previewSubtitle()" title="Prévia com legenda final">👁️</button>
+          </div>
+        </div>
+
+        <div class="video-wrapper" style="max-width:420px; margin:0 auto var(--space-4); overflow:hidden; border-radius:var(--radius-sm); border:var(--border-width) solid var(--color-border); background:#000;">
+          <video id="preview-video" controls preload="metadata" src="{{ source_video_url }}" style="width:100%; height:100%; object-fit:cover; display:block;"></video>
+          <div class="live-preview-overlay" id="live-preview-overlay"></div>
+        </div>
+
+        <div id="absolute-time-readout" class="cc-time-readout" style="text-align:center; font-size:var(--text-xs); color:var(--color-text-muted); margin-bottom:var(--space-3); font-family:var(--font-mono);">
+          Tempo absoluto: -- &nbsp;|&nbsp; Tempo no corte: --
+        </div>
+
+        <div class="timeline-container">
+          <div class="timeline">
+            <div class="timeline-track" id="timeline-track">
+              <div class="timeline-selection" id="timeline-selection"
+                   data-clip-start="{{ clip.start }}"
+                   data-clip-end="{{ clip.end }}"
+                   data-video-start="{{ video_start }}"
+                   data-video-end="{{ video_end }}"></div>
+              <div class="timeline-handle start" id="handle-start"
+                   data-clip-start="{{ clip.start }}"
+                   data-video-start="{{ video_start }}"
+                   data-video-end="{{ video_end }}">◀</div>
+              <div class="timeline-handle end" id="handle-end"
+                   data-clip-start="{{ clip.end }}"
+                   data-clip-end="{{ clip.end }}"
+                   data-video-start="{{ video_start }}"
+                   data-video-end="{{ video_end }}">▶</div>
+            </div>
+            <div class="timeline-markers">
+              <span>{{ '%.1f'|format(video_start) }}s</span>
+              <span id="timeline-duration">{{ '%.1f'|format(video_end) }}s</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trilha de legenda -->
+        <div style="margin-top:var(--space-4);">
+          <div style="display:flex; align-items:center; gap:var(--space-2); margin-bottom:var(--space-2); font-size:var(--text-xs); color:var(--color-text-muted); text-transform:uppercase; letter-spacing:0.5px;">
+            💬 Legenda
+          </div>
+          <div class="cc-caption-track" id="caption-track" style="display:flex; gap:2px; padding:var(--space-1); background:var(--color-bg); border-radius:var(--radius-sm); border:var(--border-width) solid var(--color-border); min-height:40px;">
+            {% for w in clip.words %}
+            {% set w_start_pct = ((w.start - clip.start) / (clip.end - clip.start) * 100) if (clip.end - clip.start) > 0 else 0 %}
+            {% set w_end_pct = ((w.end - clip.start) / (clip.end - clip.start) * 100) if (clip.end - clip.start) > 0 else 0 %}
+            <div class="word-chip"
+                 style="left: {{ '%.4f'|format(w_start_pct) }}%; width: {{ '%.4f'|format(w_end_pct - w_start_pct) }}%;"
+                 data-start-pct="{{ '%.4f'|format(w_start_pct) }}"
+                 data-width-pct="{{ '%.4f'|format(w_end_pct - w_start_pct) }}"
+                 title="{{ w.word }} ({{ '%.2f'|format(w.start) }}s)">
+              {{ w.word }}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Painel de propriedades (tudo na mesma tela) -->
+      <div class="cc-panels" style="display:flex; flex-direction:column; gap:var(--space-4);">
+
+        <!-- CORTE -->
+        <div class="box" id="sec-corte">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3);">
+            <h2>⏱️ Início / Fim do corte</h2>
+            <span class="badge badge-muted" style="font-size:var(--text-xs);">Margem: 5s antes/depois do corte da IA</span>
+          </div>
+          <p class="hint">Arraste as alças ◀▶ na timeline acima, ou use os botões IN/OUT no vídeo, ou digite direto.</p>
+          <div class="range-fields" style="display:flex; gap:var(--space-3); flex-wrap:wrap; margin-top:var(--space-3);">
+            <div class="field" style="flex:1; min-width:140px;">
+              <label>Início (segundos)</label>
+              <input type="number" step="0.01" name="clip_start" id="clip-start-input" value="{{ clip.start }}"
+                     min="{{ video_start }}" max="{{ clip.end }}" class="input-field">
+            </div>
+            <div class="field" style="flex:1; min-width:140px;">
+              <label>Fim (segundos)</label>
+              <input type="number" step="0.01" name="clip_end" id="clip-end-input" value="{{ clip.end }}"
+                     min="{{ clip.start }}" max="{{ video_end }}" class="input-field">
+            </div>
+          </div>
+        </div>
+
+        <!-- ZOOM -->
+        <div class="box" id="sec-zoom">
+          <h2>🔍 Zoom de abertura</h2>
+          <div class="two-col" style="display:grid; grid-template-columns:1fr 1fr; gap:var(--space-3);">
+            <div class="field">
+              <label>Intensidade do zoom</label>
+              <input type="number" step="1" min="0" max="100" id="zoom-start-percent"
+                     value="{{ ((clip.zoom_start or 1.12) - 1) * 100 }}" oninput="syncZoomField()" class="input-field">
+              <p class="hint">0 = desligado, 12 = leve, 30 = forte</p>
+            </div>
+            <div class="field">
+              <label>Duração (segundos)</label>
+              <input type="number" step="0.1" min="0" max="5" name="zoom_duration" id="zoom-duration-input"
+                     value="{{ clip.zoom_duration if clip.zoom_duration is defined else 1.0 }}" class="input-field">
+            </div>
+          </div>
+          <input type="hidden" name="zoom_start" id="zoom-start-input" value="{{ clip.zoom_start or 1.12 }}">
+        </div>
+
+        <!-- ENQUADRAMENTO -->
+        <div class="box" id="sec-quadro">
+          <h2>🖼️ Enquadramento</h2>
+          <div class="field">
+            <label>Modo de corte</label>
+            <select name="crop_mode" id="crop-mode-select" onchange="toggleCropPanVisibility()" class="input-field">
+              <option value="fill" {{ 'selected' if (clip.crop_mode or 'fill') == 'fill' else '' }}>📱 Preencher tela (corta as bordas)</option>
+              <option value="fit_blur" {{ 'selected' if clip.crop_mode == 'fit_blur' else '' }}>👥 Mostrar tudo (fundo desfocado)</option>
+            </select>
+            <p class="hint">"Mostrar tudo" é melhor quando o vídeo tem várias pessoas lado a lado.</p>
+          </div>
+          <div class="crop-pan-container {{ 'visible' if (clip.crop_mode or 'fill') != 'fit_blur' else '' }}" id="crop-pan-container" style="margin-top:var(--space-3);">
+            <label>Posição horizontal</label>
+            <input type="range" name="crop_pan" id="crop-pan-input"
+                   min="-1" max="1" step="0.05" value="{{ clip.crop_pan or 0 }}">
+            <div class="range-labels" style="display:flex; justify-content:space-between; font-size:var(--text-xs); color:var(--color-text-muted); margin-top:var(--space-1);">
+              <span>⬅️ Esquerda</span><span>Centro</span><span>Direita ➡️</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- LEGENDA -->
+        <div class="box" id="sec-legenda">
+          <h2>📍 Posição da legenda</h2>
+          <div class="field">
+            <label>Altura em relação à base do vídeo</label>
+            <input type="range" name="subtitle_margin_v" id="subtitle-margin-input"
+                   min="60" max="900" step="10"
+                   value="{{ clip.subtitle_margin_v if clip.subtitle_margin_v is defined else 320 }}"
+                   oninput="updateSubtitleMarginPreview()">
+            <div class="range-labels" style="display:flex; justify-content:space-between; font-size:var(--text-xs); color:var(--color-text-muted); margin-top:var(--space-1);">
+              <span>⬇️ Mais embaixo</span><span id="subtitle-margin-value">320px</span><span>Mais em cima ⬆️</span>
+            </div>
+          </div>
+          <p class="hint">Suba a legenda se ela estiver ficando em cima da descrição/@usuário no TikTok/Reels.</p>
+        </div>
+
+        <!-- TEXTO -->
+        <div class="box" id="sec-texto">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3);">
+            <h2>📝 Texto da legenda</h2>
+            <span class="badge badge-muted">{{ clip.words|length }} palavras</span>
+          </div>
+          <div class="words-container">
+            <div class="words-timeline" id="words-timeline" style="position:relative; height:48px; background:var(--color-bg); border-radius:var(--radius-sm); border:var(--border-width) solid var(--color-border); overflow:hidden;">
+              {% for w in clip.words %}
+              <div class="word-chip"
+                   data-start="{{ w.start }}"
+                   data-end="{{ w.end }}"
+                   data-clip-start="{{ clip.start }}"
+                   data-clip-end="{{ clip.end }}"
+                   style="left: {{ '%.4f'|format(((w.start - clip.start) / (clip.end - clip.start) * 100) if (clip.end - clip.start) > 0 else 0) }}%; width: {{ '%.4f'|format(((w.end - w.start) / (clip.end - clip.start) * 100) if (clip.end - clip.start) > 0 else 0) }}%;">
+                <span class="word-text">{{ w.word }}</span>
+                <span class="word-time">{{ '%.1f'|format(w.start - clip.start) }}s</span>
+              </div>
+              {% endfor %}
+            </div>
+
+            <div class="words-table" id="words-table">
+              {% for w in clip.words %}
+              <div class="word-row" data-ts="{{ w.start }}" data-start="{{ w.start }}" data-end="{{ w.end }}">
+                <span class="ts">{{ '%.2f'|format(w.start) }}s</span>
+                <input type="text" name="word_{{ w.start }}" value="{{ w.word }}" oninput="markDirty()" class="input-field">
+                <button type="button" class="btn-remove-word" onclick="removeExistingWord(this)">✕</button>
+              </div>
+              {% endfor %}
+            </div>
+
+            <div class="add-word-row">
+              <div class="field">
+                <label>Palavra</label>
+                <input type="text" id="new-word-text" placeholder="ex: legal" class="input-field">
+              </div>
+              <div class="field">
+                <label>Início (s)</label>
+                <input type="number" step="0.01" id="new-word-start" class="input-field">
+              </div>
+              <div class="field">
+                <label>Fim (s)</label>
+                <input type="number" step="0.01" id="new-word-end" class="input-field">
+              </div>
+              <button type="button" class="btn btn-sm btn-success" onclick="addWord()">➕ Adicionar</button>
+            </div>
+
+            <div class="added-words-list" id="added-words-list"></div>
+            <p class="hint">Os tempos são em segundos DENTRO DESSE CLIPE (0 = início do corte).</p>
+          </div>
+        </div>
+
+        <!-- ÁUDIO / SFX -->
+        <div class="box" id="sec-audio">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3);">
+            <h2>🔊 Efeitos sonoros</h2>
+            <span class="badge badge-accent">Mixagem</span>
+          </div>
+          <div class="sfx-warning" id="sfx-warning" style="display:none; background:var(--color-error-bg); color:var(--color-error); padding:var(--space-2); border-radius:var(--radius-sm); font-size:var(--text-xs); margin-bottom:var(--space-3); border:var(--border-width) solid var(--color-error-border);">
+            ⚠️ Já tem outro áudio perto desse mesmo tempo.
+          </div>
+          {% if sfx_files %}
+          <div class="field" style="margin-bottom:var(--space-3);">
+            <label>Áudio da biblioteca</label>
+            <select id="sfx-select" class="input-field">
+              {% for f in sfx_files %}
+              <option value="{{ f }}">{{ f }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div style="display:flex; gap:var(--space-2); align-items:flex-end; margin-bottom:var(--space-3);">
+            <div class="field" style="flex:1; min-width:100px; margin-bottom:0;">
+              <label>Início (s)</label>
+              <div style="display:flex; gap:var(--space-2);">
+                <input type="number" step="0.1" min="0" id="sfx-offset" value="0" class="input-field">
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-use-current-time" onclick="useCurrentTimeForSfx()" title="Usa a posição exata onde o vídeo está parado">📍 Usar atual</button>
+              </div>
+            </div>
+            <div class="field volume-field" style="flex:1; min-width:120px; margin-bottom:0;">
+              <label>Volume</label>
+              <div style="display:flex; align-items:center; gap:var(--space-2);">
+                <input type="range" min="0" max="3" step="0.1" id="sfx-volume" value="1.0"
+                       oninput="document.getElementById('sfx-volume-label').textContent = this.value" style="width:120px;">
+                <span id="sfx-volume-label">1.0</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" onclick="addSfx()">➕ Adicionar</button>
+          </div>
+          <p class="hint">"Início" = tempo dentro do clipe (0 = começo).</p>
+          {% else %}
+          <p class="hint" style="text-align:center;">Nenhum áudio na biblioteca. <a href="/sfx">Envie alguns →</a></p>
+          {% endif %}
+
+          <div class="sfx-list" id="sfx-list"></div>
+        </div>
+
+        <!-- PUBLICAR -->
+        <div class="box" id="sec-publicar">
+          <h2>🏷️ Título e metadados</h2>
+          <div class="two-col" style="display:grid; grid-template-columns:1fr 1fr; gap:var(--space-3);">
+            <div class="field">
+              <label>Título</label>
+              <input type="text" name="title" value="{{ clip.title or '' }}" class="input-field">
+            </div>
+            <div class="field">
+              <label>Gancho (hook)</label>
+              <input type="text" name="hook" value="{{ clip.hook or '' }}" class="input-field">
+            </div>
+          </div>
+          <div class="field" style="margin-top:var(--space-3);">
+            <label>Motivo</label>
+            <input type="text" name="reason" value="{{ clip.reason or '' }}" class="input-field">
+          </div>
+
+          <div class="box box-sm" style="margin-top:var(--space-4); background:var(--color-surface-hover);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3); flex-wrap:wrap; gap:var(--space-2);">
+              <h3 style="margin:0; font-size:var(--text-sm); color:var(--color-text-muted); text-transform:uppercase; letter-spacing:1px;">📱 Título e descrição pra publicação</h3>
+              <div style="display:flex; gap:var(--space-2); align-items:center;">
+                <select name="platform" id="platform-select" class="input-field" style="width:auto; padding:var(--space-1) var(--space-2);" onchange="onPlatformChange()">
+                  <option value="youtube" {{ 'selected' if clip.platform != 'tiktok' else '' }}>📺 YouTube Shorts</option>
+                  <option value="tiktok" {{ 'selected' if clip.platform == 'tiktok' else '' }}>🎵 TikTok</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-generate-caption" onclick="generateCaption()" style="padding:var(--space-1) var(--space-3); font-size:var(--text-sm);">🪄 Gerar com IA</button>
+              </div>
+            </div>
+
+            <div class="field creators-field" style="margin-top:var(--space-3);">
+              <label>Quem aparece nesse clipe?</label>
+              <div class="creators-checkboxes" style="display:flex; gap:var(--space-2); flex-wrap:wrap; margin-top:var(--space-2);">
+                {% for name in channel_creators %}
+                <label class="creator-checkbox-label">
+                  <input type="checkbox" class="creator-checkbox" value="{{ name }}"
+                         {{ 'checked' if name in (clip.creators or []) else '' }}>
+                  {{ name }}
+                </label>
+                {% endfor %}
+              </div>
+              <p class="hint">Marca quem tá nesse corte específico -- entra no título/descrição gerados pela IA.</p>
+            </div>
+
+            <div class="field" style="margin-top:var(--space-3);">
+              <label>Título</label>
+              <input type="text" name="social_title" id="social-title-input" value="{{ clip.social_title or '' }}" oninput="markDirty()" class="input-field" placeholder="Clique em 'Gerar com IA' ou digite manualmente">
+            </div>
+            <div class="field" style="margin-top:var(--space-3);">
+              <label>Descrição (com hashtags)</label>
+              <textarea name="social_description" id="social-description-input" oninput="markDirty()" class="input-field" rows="3" placeholder="Clique em 'Gerar com IA' ou digite manualmente">{{ clip.social_description or '' }}</textarea>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- AÇÕES FINAIS -->
+      <div class="cc-actions-stack" style="display:flex; gap:var(--space-3); justify-content:center; margin-top:var(--space-6); flex-wrap:wrap;">
+        <button type="button" class="btn btn-ghost btn-block" onclick="submitForm('preview')" style="min-width:160px;">
+          💾 Salvar
+          <span class="btn-hint" style="font-size:var(--text-xs); opacity:0.8;">sem renderizar</span>
+        </button>
+        <button type="button" class="btn btn-primary btn-block" id="btn-save" onclick="submitForm('render')" style="min-width:200px;">
+          🎬 Renderizar
+          <span class="btn-hint" style="font-size:var(--text-xs); opacity:0.8;">pode demorar</span>
+        </button>
+      </div>
+    </form>
+
+    <!-- OVERLAY DE SALVAMENTO -->
+    <div class="saving-overlay" id="saving-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.8); backdrop-filter:blur(8px); align-items:center; justify-content:center; z-index:100;">
+      <div class="saving-box" style="background:var(--color-surface); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-lg); padding:var(--space-6); max-width:400px; text-align:center; box-shadow:var(--shadow);">
+        <div class="spinner" style="width:40px; height:40px; border:4px solid var(--color-border); border-top-color:var(--color-accent); border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto var(--space-3);"></div>
+        <p id="saving-title"><strong>Renderizando o clipe...</strong></p>
+        <p class="hint" id="saving-hint">Isso pode levar alguns minutos.<br>Não feche nem recarregue esta aba.</p>
+        <p class="elapsed" id="saving-elapsed" style="font-family:var(--font-mono); color:var(--color-text-muted); margin-top:var(--space-2);">00:00</p>
+      </div>
+    </div>
+
+    <style>
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .cc-caption-track .word-chip { position:absolute; top:6px; height:28px; background:rgba(255,159,0,0.1); border:1px solid rgba(255,159,0,0.2); border-radius:var(--radius-sm); display:flex; align-items:center; justify-content:center; font-size:var(--text-xs); color:var(--color-text-muted); min-width:20px; padding:0 var(--space-1); }
+      .cc-caption-track .word-chip:hover { background:rgba(255,159,0,0.25); border-color:var(--color-accent); z-index:2; }
+    </style>
+
+    <script src="/static/js/edit_clip.js"></script>
+    <script>
+      var INIT = {
+        jobId: "{{ job_id }}",
+        clipIdx: {{ clip_idx }},
+        totalClips: {{ total_clips }},
+        clipStartOriginal: {{ clip.start }},
+        videoStart: {{ video_start }},
+        videoEnd: {{ video_end }},
+      };
+      window.__INIT__ = INIT;
+    </script>
+</body>
+</html>

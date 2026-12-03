@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shorts Maker</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+    <div class="tabs">
+        <a href="/" class="tab active">📤 Upload</a>
+        <a href="/settings" class="tab">⚙️ API</a>
+        <a href="/sfx" class="tab">🔊 Áudios</a>
+    </div>
+
+    <div class="wrap">
+        <h1 style="text-align:center; font-size:var(--text-2xl); margin-bottom:var(--space-2); display:flex; align-items:center; justify-content:center; gap:var(--space-2);">
+            🎬 Shorts Maker
+            <span class="badge badge-accent">GLM 5.2</span>
+        </h1>
+
+        <p class="subtitle" style="text-align:center; color:var(--color-text-muted); margin-bottom:var(--space-6);">
+            Envie um vídeo (mp4) e a IA vai extrair os melhores trechos como Shorts verticais com legenda automática.
+        </p>
+
+        <!-- BOX DE UPLOAD -->
+        <div class="box">
+            <div class="upload-info" style="background:var(--color-surface-hover); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-sm); padding:var(--space-3); margin-bottom:var(--space-4); font-size:var(--text-sm); color:var(--color-text-muted);">
+                ⚠️ <strong>Vídeos grandes</strong> podem demorar alguns minutos para fazer upload. Não feche o navegador durante o processo.
+            </div>
+
+            <form action="/upload" method="post" enctype="multipart/form-data" id="upload-form">
+                <div class="field">
+                    <label>Vídeo</label>
+                    <input type="file" name="video" accept="video/*" required>
+                </div>
+
+                <div class="field">
+                    <label>Quantos clipes tentar gerar?</label>
+                    <input type="number" name="num_clips" min="1" max="20" value="{{ default_num_clips }}" class="input-field">
+                </div>
+
+                <div class="field">
+                    <label>Tipo de clipe desejado (opcional)</label>
+                    <select name="tone_filter" class="input-field">
+                        <option value="">Qualquer tipo (padrão)</option>
+                        {% for key, label in category_labels.items() %}
+                        <option value="{{ key }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="hint">A IA lê o texto da transcrição pra classificar o tom de cada trecho.</p>
+                </div>
+
+                <input type="hidden" name="job_name" id="job-name-field" value="">
+                <button type="button" class="btn btn-primary btn-block" id="btn-start-upload">
+                    🚀 Processar vídeo
+                </button>
+            </form>
+        </div>
+
+        <!-- FEATURES -->
+        <div class="features" style="display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-3); margin-top:var(--space-6); padding-top:var(--space-4); border-top:var(--border-width) solid var(--color-border); text-align:center;">
+            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
+                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">🧠</span>
+                IA GLM 5.2
+            </div>
+            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
+                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">⚡</span>
+                Processamento Local
+            </div>
+            <div class="feature" style="font-size:var(--text-sm); color:var(--color-text-muted);">
+                <span class="icon" style="font-size:24px; display:block; margin-bottom:var(--space-1);">🎯</span>
+                Clipes Inteligentes
+            </div>
+        </div>
+
+        <!-- JOBS RECENTES -->
+        {% if jobs %}
+        <div class="jobs">
+            <div class="jobs-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-3);">
+                <h2 style="font-size:var(--text-lg); color:var(--color-text);">📋 Jobs recentes</h2>
+                <form method="post" action="/jobs/delete_all" id="clear-all-form" style="margin:0;">
+                    <button type="submit" class="btn btn-sm btn-danger">🗑️ Limpar tudo</button>
+                </form>
+            </div>
+
+            {% for job_id, job in jobs.items() %}
+            <div class="job-row">
+                <a class="job-link" href="/job/{{ job_id }}">
+                    {{ job.job_name or ('#' ~ job_id) }}
+                    <span class="status status-{{ job.status }}">{{ job.status }}</span>
+                    <br>
+                    <span style="font-size:var(--text-xs); color:var(--color-text-muted);">{{ job.created_at if job.created_at else 'Agora' }}</span>
+                </a>
+                <form method="post" action="/job/{{ job_id }}/delete" class="delete-job-form" style="margin:0;">
+                    <button type="submit" class="btn-icon btn-sm" title="Apagar job">🗑️</button>
+                </form>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+    </div>
+
+    <!-- MODAL: NOME DO CLIPE (antes de começar o job) -->
+    <div class="modal-overlay" id="modal-job-name">
+        <div class="modal-box">
+            <span class="modal-icon">🏷️</span>
+            <h3>Dá um nome pra esse job</h3>
+            <p>Só pra você se organizar na lista depois. Pode deixar em branco que usa o nome do arquivo.</p>
+            <input type="text" id="job-name-input" class="input-field" placeholder="ex: live sexta-feira, corte podcast..." maxlength="80">
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeJobNameModal()">Cancelar</button>
+                <button class="btn btn-primary" id="btn-confirm-job-name">Começar 🚀</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CONFIRM -->
+    <div class="modal-overlay" id="modal-confirm">
+        <div class="modal-box">
+            <span class="modal-icon">⚠️</span>
+            <h3>Tem certeza?</h3>
+            <p id="modal-message">Isso vai apagar <strong>TODOS</strong> os jobs e arquivos. Essa ação não pode ser desfeita.</p>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+                <button class="btn btn-danger" onclick="confirmAction()">Sim, apagar tudo</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // MODAL DE NOME DO JOB (antes de enviar o upload)
+        // ==========================================
+        (function () {
+            var uploadForm = document.getElementById('upload-form');
+            var startBtn = document.getElementById('btn-start-upload');
+            var modal = document.getElementById('modal-job-name');
+            var nameInput = document.getElementById('job-name-input');
+            var nameField = document.getElementById('job-name-field');
+            var confirmBtn = document.getElementById('btn-confirm-job-name');
+            var submitting = false;
+
+            if (!uploadForm || !startBtn || !modal) return;
+
+            startBtn.addEventListener('click', function () {
+                if (!uploadForm.reportValidity()) return;
+                modal.classList.add('show');
+                nameInput.value = '';
+                nameInput.focus();
+            });
+
+            window.closeJobNameModal = function () {
+                modal.classList.remove('show');
+            };
+
+            confirmBtn.addEventListener('click', function () {
+                if (submitting) return;
+                submitting = true;
+                nameField.value = nameInput.value.trim();
+                modal.classList.remove('show');
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = 'Enviando...';
+                uploadForm.submit();
+            });
+
+            nameInput.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmBtn.click();
+                }
+            });
+        })();
+    </script>
+    <script src="/static/js/main.js"></script>
+</body>
+</html>

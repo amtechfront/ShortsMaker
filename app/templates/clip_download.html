@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download - Clipe {{ clip_idx + 1 }} - Job {{ job_id }}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <div class="wrap">
+    <div style="text-align:center;">
+      <div class="dl-success" style="font-size:var(--text-2xl); margin-bottom:var(--space-2);">✅</div>
+      <h1 style="font-size:var(--text-xl); margin-bottom:var(--space-1);">Clipe {{ clip_idx + 1 }} renderizado!</h1>
+      <p class="subtitle">#{{ job_id }} · pronto pra baixar</p>
+    </div>
+
+    <div class="box">
+      <div class="dl-video-wrapper" style="aspect-ratio:9/16; max-width:300px; margin:0 auto var(--space-4); overflow:hidden; border-radius:var(--radius-sm); border:var(--border-width) solid var(--color-border); background:#000;">
+        <video controls preload="metadata" src="/output/{{ job_id }}/{{ filename }}"></video>
+      </div>
+
+      <div class="dl-meta">
+        <div><strong>{{ clip.title or ('Clipe ' ~ (clip_idx + 1)) }}</strong></div>
+        <div>Duração: {{ '%.1f'|format(clip.duration or (clip.end - clip.start)) }}s</div>
+      </div>
+
+      <div class="dl-actions" style="display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-5);">
+        <a class="btn btn-primary btn-block" href="/output/{{ job_id }}/{{ filename }}" download>⬇️ Baixar vídeo</a>
+        <a class="btn btn-ghost btn-block" href="/job/{{ job_id }}/clip/{{ clip_idx }}/edit">✏️ Editar de novo</a>
+      </div>
+
+      <div class="dl-nav" style="display:flex; justify-content:space-between; gap:var(--space-2); font-size:var(--text-sm);">
+        <a href="/job/{{ job_id }}" style="color:var(--color-accent);">← Ver todos os clipes</a>
+        {% if clip_idx + 1 < total_clips %}
+        <a href="/job/{{ job_id }}/clip/{{ clip_idx + 1 }}/edit" style="color:var(--color-accent);">Próximo clipe →</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

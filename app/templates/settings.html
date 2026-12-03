@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Configurações da API - Shorts Maker</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <div class="wrap">
+    <div class="tabs">
+      <a href="/" class="tab">📤 Upload</a>
+      <a href="/settings" class="tab active">⚙️ API</a>
+      <a href="/sfx" class="tab">🔊 Áudios</a>
+    </div>
+
+    <h1>⚙️ Configurações da API</h1>
+    <p class="subtitle">Modelo e chave usados pela IA (GLM) pra selecionar os melhores trechos do vídeo.</p>
+
+    <div class="saved-msg {{ 'show' if saved else '' }}">✅ Configurações salvas!</div>
+
+    <div class="box">
+      <form method="post" action="/settings" id="settings-form">
+        <div class="field">
+          <label>
+            Modelo
+            <span class="status-badge {{ 'ok' if model else 'missing' }}" style="background:var(--color-success-bg); color:var(--color-success); border-color:var(--color-success-border);">{{ 'configurado' if model else 'não definido' }}</span>
+          </label>
+          <input type="text" name="model" placeholder="ex: z-ai/glm-5.2" value="{{ model }}">
+          <p class="hint">Nome do modelo usado na API (compatível com a NVIDIA/OpenAI-style).</p>
+        </div>
+
+        <label style="margin-top:var(--space-5);">
+          Chaves da API (até 3 — usadas em rotação: se uma travar, passa pra próxima automaticamente)
+        </label>
+        {% for i in range(3) %}
+        <div style="padding: var(--space-3); border: var(--border-width) solid #333; border-radius: var(--radius-sm); margin-top: {{ '0' if i == 0 else 'var(--space-4)' }};">
+          <label style="margin-top: 0;">
+            Chave {{ i + 1 }}
+            <span class="status-badge {{ 'ok' if masked_api_keys[i] else 'missing' }}" style="background:var(--color-success-bg); color:var(--color-success); border-color:var(--color-success-border);">{{ 'configurada' if masked_api_keys[i] else 'vazia' }}</span>
+          </label>
+          <input type="password" name="api_key_{{ i + 1 }}" placeholder="{{ 'Deixe em branco pra manter a atual' if masked_api_keys[i] else 'Cole a chave ' + (i + 1)|string + ' aqui (opcional)' }}">
+          {% if masked_api_keys[i] %}
+            <p class="current-key" style="font-family:var(--font-mono); font-size:var(--text-xs); color:var(--color-accent); margin-top:var(--space-1);">Atual: {{ masked_api_keys[i] }}</p>
+          {% endif %}
+
+          <label style="margin-top: var(--space-3); font-size: var(--text-sm);">Modelo dessa chave (opcional)</label>
+          <input type="text" name="api_key_model_{{ i + 1 }}" value="{{ api_key_models[i] }}"
+                 placeholder="Deixe em branco pra usar o Modelo padrão acima">
+          <p class="hint" style="margin-top: var(--space-1);">
+            Preenche só se essa chave for de uma conta com liberação pra um modelo diferente do padrão (ex: chave de outra conta NVIDIA liberada só pro nvidia/nemotron-3-ultra).
+          </p>
+        </div>
+        {% endfor %}
+        <p class="hint" style="margin-top: var(--space-4);">
+          Preencha pelo menos a Chave 1. As chaves 2 e 3 são opcionais — só ajudam se você tiver mais de uma conta/API gratuita pra rotação. Campos vazios mantêm o valor já salvo.
+        </p>
+
+        <button type="submit" class="btn btn-primary btn-block" style="margin-top:var(--space-5);">💾 Salvar configurações</button>
+      </form>
+    </div>
+  </div>
+
+</body>
+</html>
