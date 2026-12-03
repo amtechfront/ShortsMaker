@@ -241,6 +241,15 @@ def transcribe_whole(video_path, progress_cb=None, job_temp_dir: Path | None = N
     }
 
 
+def transcribe(video_path, progress_cb=None):
+    """
+    Transcreve o vídeo inteiro em chunks de CHUNK_SECONDS.
+    Mantido para compatibilidade com app/__init__.py.
+    Usa transcribe_whole internamente.
+    """
+    return transcribe_whole(video_path, progress_cb=progress_cb)
+
+
 def _transcribe_whole(model, video_path, report):
     """Modo antigo (sem dividir) -- fallback se ffprobe falhar."""
     segments, info = model.transcribe(
