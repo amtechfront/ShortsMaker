@@ -96,24 +96,77 @@ def process_video(
             report("⏳ 30% - Transcrição concluída")
 
         # ==========================================
-        # PASSO 2: SELEÇÃO DE CLIPES (GLM 5.2)
+        # PASSO 2: SELEÇÃO DE CLIPES (IA com fallback automático)
         # ==========================================
-        report("🧠 Pedindo pra IA (GLM 5.2) selecionar os melhores trechos...")
+        report("🧠 Pedindo pra IA selecionar os melhores trechos...")
         report("⏳ 50% - Selecionando clipes com IA...")
-        
+
+        clips = []
         try:
             def clip_selector_progress(fraction, msg):
                 pct = 30 + int(fraction * 25)  # faixa 30-55% do pipeline geral
                 report(f"⏳ {pct}% - {msg}")
 
             clips = select_clips(transcript, progress_cb=clip_selector_progress, max_clips_override=num_clips, tone_filter=tone_filter)
+            report(f"✅ {len(clips)} clipes selecionados pela IA.")
+            report("⏳ 55% - Clipes selecionados")
         except Exception as e:
-            report(f"❌ Erro na seleção de clipes: {str(e)}")
-            report(traceback.format_exc())
-            raise
-            
-        report(f"✅ {len(clips)} clipes selecionados pela IA.")
-        report("⏳ 55% - Clipes selecionados")
+            report(f"⚠️ IA falhou na seleção de clipes: {str(e)}")
+            report("🔄 Gerando clipes automaticamente por tempo fixo (sem IA) pra não perder a transcrição...")
+
+            # Fallback: cria clipes por tempo fixo usando os segmentos da transcrição
+            segments = transcript.get("segments", [])
+            if not segments:
+                raise RuntimeError("Transcrição vazia e IA falhou -- não há como criar clipes.")
+
+            video_end = segments[-1]["end"] if segments else 0
+            min_s = config.MIN_CLIP_SECONDS
+            max_s = config.MAX_CLIP_SECONDS
+            max_clips = max_clips_override or config.MAX_CLIPS_PER_VIDEO
+
+            # Divide o vídeo em segmentos de tamanho fixo entre min_s e max_s
+            clip_duration = min_s
+            start = 0.0
+            idx = 1
+            while start < video_end and len(clips) < max_clips:
+                end = min(start + clip_duration, video_end)
+                if end - start < min_s and start > 0:
+                    # Último pedaço muito curto -- junta no clipe anterior ou ignora
+                    break
+
+                # Tenta achar um ponto de pausa na transcrição perto do fim
+                corte = end
+                for seg in segments:
+                    if start < seg["start"] < end:
+                        corte = seg["end"]
+                        break
+                if corte <= start:
+                    corte = end
+
+                clips.append({
+                    "start": round(start, 2),
+                    "end": round(min(corte, video_end), 2),
+                    "title": f"Clipe {idx}",
+                    "hook": "Trecho automático (IA indisponível)",
+                    "reason": "Seleção automática por tempo fixo -- IA falhou ou sem resposta.",
+                    "category": "",
+                })
+                idx += 1
+                start = min(corte, video_end)
+
+            if not clips:
+                # Fallback extremo: um clipe com todo o vídeo
+                clips.append({
+                    "start": 0.0,
+                    "end": round(video_end, 2),
+                    "title": "Vídeo completo",
+                    "hook": "IA indisponível",
+                    "reason": "Fallback -- vídeo inteiro como um clipe.",
+                    "category": "",
+                })
+
+            report(f"✅ {len(clips)} clipes criados automaticamente (fallback sem IA).")
+            report("⏳ 55% - Clipes selecionados")
 
         # ==========================================
         # PASSO 3: RENDERIZAÇÃO DOS CLIPES
