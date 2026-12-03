@@ -1,8 +1,15 @@
 """
-Orquestra o pipeline completo:
-vídeo bruto -> transcrição -> seleção de clipes (IA) -> corte -> legenda -> render final
+Orquestra o pipeline completo com fluxo INTERLEAVADO por blocos de 10 min:
+
+  bloco 1: transcreve -> seleciona clipes (IA) -> renderiza -> salva report parcial
+  bloco 2: transcreve -> seleciona clipes (IA) -> renderiza -> salva report parcial
+  ...
+
+Vantagem: se der erro no bloco 5, os clipes dos blocos 1-4 já estão prontos
+e salvos em disco. Não se perde mais 1 hora de transcrição por falha na IA.
 """
 import json
+import math
 import re
 import time
 import traceback
@@ -10,11 +17,82 @@ import unicodedata
 from pathlib import Path
 
 from app import config
-from app.transcriber import transcribe
-from app.clip_selector import select_clips
+from app.transcriber import transcribe_range, CHUNK_SECONDS
+from app.clip_selector import select_clips, call_llm_with_retry
 from app.subtitles import save_ass_file, words_for_range
 from app.renderer import cut_and_reformat
 from app.thumbnails import generate_thumbnail_for_clip
+
+
+def _get_audio_duration(video_path: str) -> float:
+    import subprocess
+    cmd = [
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        video_path,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    try:
+        return float(result.stdout.strip())
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _fallback_clips(segments: list[dict], video_end: float, max_clips: int) -> list[dict]:
+    """Cria clipes por tempo fixo quando a IA falha."""
+    if not segments:
+        return [{
+            "start": 0.0,
+            "end": round(video_end, 2),
+            "title": "Vídeo completo",
+            "hook": "IA indisponível",
+            "reason": "Fallback -- vídeo inteiro como um clipe.",
+            "category": "",
+        }]
+
+    min_s = config.MIN_CLIP_SECONDS
+    clip_duration = min_s
+    start = 0.0
+    idx = 1
+    clips = []
+
+    while start < video_end and len(clips) < max_clips:
+        end = min(start + clip_duration, video_end)
+        if end - start < min_s and start > 0:
+            break
+
+        # Tenta achar ponto de pausa na transcrição perto do fim
+        corte = end
+        for seg in segments:
+            if start < seg["start"] < end:
+                corte = seg["end"]
+                break
+        if corte <= start:
+            corte = end
+
+        clips.append({
+            "start": round(start, 2),
+            "end": round(min(corte, video_end), 2),
+            "title": f"Clipe {idx}",
+            "hook": "Trecho automático (IA indisponível)",
+            "reason": "Seleção automática por tempo fixo -- IA falhou ou sem resposta.",
+            "category": "",
+        })
+        idx += 1
+        start = min(corte, video_end)
+
+    if not clips:
+        clips.append({
+            "start": 0.0,
+            "end": round(video_end, 2),
+            "title": "Vídeo completo",
+            "hook": "IA indisponível",
+            "reason": "Fallback -- vídeo inteiro como um clipe.",
+            "category": "",
+        })
+
+    return clips
 
 
 def process_video(
@@ -27,18 +105,17 @@ def process_video(
     append_mode: bool = False,
 ) -> dict:
     """
-    Roda o pipeline inteiro num vídeo local e devolve um relatório com os
-    clipes gerados. progress_cb(str) opcional pra reportar status (usado pelo Flask/SSE).
+    Roda o pipeline inteiro num vídeo local, em BLOCOS de CHUNK_SECONDS (10 min).
 
-    force_retranscribe: se False e já existir um transcript.json salvo desse
-      job (em TEMP_DIR/job_id/transcript.json), reaproveita ele e pula o passo
-      do Whisper inteiro -- usado no reprocessamento e em "gerar mais clipes",
-      pra não pagar de novo o custo (lento) de transcrever o vídeo do zero.
-      Se não achar um transcript salvo, cai pro caminho normal e transcreve.
-    append_mode: se True, os clipes novos são ADICIONADOS aos clipes já
-      existentes no report.json desse job (em vez de substituí-los). Os
-      índices e nomes de arquivo dos clipes novos continuam a partir dos que
-      já existem, pra não sobrescrever nenhum clipe renderizado anteriormente.
+    Para cada bloco:
+      1. Transcreve o áudio do bloco (faster-whisper)
+      2. Salva transcrição parcial no disco (não perde se der erro depois)
+      3. Seleciona clipes do bloco com a IA (GLM/Nemotron)
+      4. Se a IA falhar, gera clipes por tempo fixo (fallback)
+      5. Renderiza os clipes do bloco (corte + legenda + thumbnail)
+      6. Salva report parcial no disco
+
+    Se der erro no bloco N, os blocos 1..N-1 já estão renderizados e salvos.
     """
     def report(msg):
         print(f"[pipeline] {msg}")
@@ -52,128 +129,20 @@ def process_video(
         job_output_dir.mkdir(parents=True, exist_ok=True)
         job_temp_dir.mkdir(parents=True, exist_ok=True)
 
-        report("🎬 Iniciando processamento do vídeo...")
+        report("🎬 Iniciando processamento do vídeo (fluxo por blocos de 10 min)...")
         report(f"📹 Vídeo: {video_path}")
 
-        # ==========================================
-        # PASSO 1: TRANSCRIÇÃO (ou reaproveitamento de transcript salvo)
-        # ==========================================
-        transcript_path = job_temp_dir / "transcript.json"
-        transcript = None
+        total_duration = _get_audio_duration(video_path)
+        if total_duration <= 0:
+            report("⚠️ Não foi possível determinar a duração -- processando como bloco único.")
+            total_duration = CHUNK_SECONDS * 10  # assume 100 min no máximo
 
-        if not force_retranscribe and transcript_path.exists():
-            try:
-                transcript = json.loads(transcript_path.read_text(encoding="utf-8"))
-                report(f"♻️ Reaproveitando transcrição salva ({len(transcript['segments'])} segmentos, sem rodar o Whisper de novo)...")
-                report("⏳ 30% - Transcrição reaproveitada")
-            except Exception as e:
-                report(f"⚠️ Não consegui ler transcript.json salvo ({e}) -- transcrevendo do zero.")
-                transcript = None
+        num_chunks = math.ceil(total_duration / CHUNK_SECONDS)
+        report(f"📦 Vídeo dividido em {num_chunks} bloco(s) de ~{CHUNK_SECONDS//60}min cada")
 
-        if transcript is None:
-            report("🎤 Transcrevendo áudio com Whisper (isso pode demorar alguns minutos)...")
-            report("⏳ 0% - Carregando modelo Whisper...")
+        max_clips_total = num_clips or config.MAX_CLIPS_PER_VIDEO
+        clips_por_bloco = max(1, max_clips_total // num_chunks) if num_chunks > 0 else max_clips_total
 
-            try:
-                def transcribe_progress(msg):
-                    # Reescala o progresso interno do Whisper (0-100%) pra faixa
-                    # 0-30% do pipeline geral, mantendo a mensagem original no log.
-                    match = re.search(r"(\d+)%", msg)
-                    if match:
-                        inner_pct = int(match.group(1))
-                        scaled = int(inner_pct * 0.30)
-                        msg = re.sub(r"\d+%", f"{scaled}%", msg, count=1)
-                    report(msg)
-
-                transcript = transcribe(video_path, progress_cb=transcribe_progress)
-            except Exception as e:
-                report(f"❌ Erro na transcrição: {str(e)}")
-                report(traceback.format_exc())
-                raise
-
-            transcript_path.write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")
-            report(f"✅ Transcrição concluída ({len(transcript['segments'])} segmentos). Idioma: {transcript['language']}")
-            report("⏳ 30% - Transcrição concluída")
-
-        # ==========================================
-        # PASSO 2: SELEÇÃO DE CLIPES (IA com fallback automático)
-        # ==========================================
-        report("🧠 Pedindo pra IA selecionar os melhores trechos...")
-        report("⏳ 50% - Selecionando clipes com IA...")
-
-        clips = []
-        try:
-            def clip_selector_progress(fraction, msg):
-                pct = 30 + int(fraction * 25)  # faixa 30-55% do pipeline geral
-                report(f"⏳ {pct}% - {msg}")
-
-            clips = select_clips(transcript, progress_cb=clip_selector_progress, max_clips_override=num_clips, tone_filter=tone_filter)
-            report(f"✅ {len(clips)} clipes selecionados pela IA.")
-            report("⏳ 55% - Clipes selecionados")
-        except Exception as e:
-            report(f"⚠️ IA falhou na seleção de clipes: {str(e)}")
-            report("🔄 Gerando clipes automaticamente por tempo fixo (sem IA) pra não perder a transcrição...")
-
-            # Fallback: cria clipes por tempo fixo usando os segmentos da transcrição
-            segments = transcript.get("segments", [])
-            if not segments:
-                raise RuntimeError("Transcrição vazia e IA falhou -- não há como criar clipes.")
-
-            video_end = segments[-1]["end"] if segments else 0
-            min_s = config.MIN_CLIP_SECONDS
-            max_s = config.MAX_CLIP_SECONDS
-            max_clips = max_clips_override or config.MAX_CLIPS_PER_VIDEO
-
-            # Divide o vídeo em segmentos de tamanho fixo entre min_s e max_s
-            clip_duration = min_s
-            start = 0.0
-            idx = 1
-            while start < video_end and len(clips) < max_clips:
-                end = min(start + clip_duration, video_end)
-                if end - start < min_s and start > 0:
-                    # Último pedaço muito curto -- junta no clipe anterior ou ignora
-                    break
-
-                # Tenta achar um ponto de pausa na transcrição perto do fim
-                corte = end
-                for seg in segments:
-                    if start < seg["start"] < end:
-                        corte = seg["end"]
-                        break
-                if corte <= start:
-                    corte = end
-
-                clips.append({
-                    "start": round(start, 2),
-                    "end": round(min(corte, video_end), 2),
-                    "title": f"Clipe {idx}",
-                    "hook": "Trecho automático (IA indisponível)",
-                    "reason": "Seleção automática por tempo fixo -- IA falhou ou sem resposta.",
-                    "category": "",
-                })
-                idx += 1
-                start = min(corte, video_end)
-
-            if not clips:
-                # Fallback extremo: um clipe com todo o vídeo
-                clips.append({
-                    "start": 0.0,
-                    "end": round(video_end, 2),
-                    "title": "Vídeo completo",
-                    "hook": "IA indisponível",
-                    "reason": "Fallback -- vídeo inteiro como um clipe.",
-                    "category": "",
-                })
-
-            report(f"✅ {len(clips)} clipes criados automaticamente (fallback sem IA).")
-            report("⏳ 55% - Clipes selecionados")
-
-        # ==========================================
-        # PASSO 3: RENDERIZAÇÃO DOS CLIPES
-        # ==========================================
-        # Em append_mode, carrega os clipes já existentes desse job (report.json)
-        # pra manter eles no resultado final e continuar a numeração a partir
-        # deles, em vez de sobrescrever os arquivos já renderizados.
         existing_results = []
         index_offset = 0
         if append_mode:
@@ -184,74 +153,164 @@ def process_video(
                     existing_results = existing_report.get("clips", [])
                     index_offset = len(existing_results)
                 except Exception as e:
-                    report(f"⚠️ Não consegui ler report.json existente pra continuar a numeração ({e}) -- começando do zero.")
+                    report(f"⚠️ Não consegui ler report.json existente ({e}) -- começando do zero.")
 
         results = list(existing_results)
-        total_clips = len(clips)
 
-        for i, clip in enumerate(clips, start=1):
+        # ==========================================
+        # LOOP PRINCIPAL POR BLOCOS
+        # ==========================================
+        for chunk_idx in range(num_chunks):
+            chunk_start = chunk_idx * CHUNK_SECONDS
+            chunk_end = min(chunk_start + CHUNK_SECONDS, total_duration)
+            chunk_dur = chunk_end - chunk_start
+
+            report("=" * 50)
+            report(f"📦 BLOCO {chunk_idx + 1}/{num_chunks} ({chunk_start:.0f}s - {chunk_end:.0f}s)")
+
+            # --- PASSO 1: Transcrever este bloco ---
+            report("🎤 Transcrevendo áudio do bloco...")
             try:
-                start, end = clip["start"], clip["end"]
-                title = clip.get("title", f"clip_{i}")
-                file_number = index_offset + i  # numeração/índice contínuos em append_mode
-
-                percent = 55 + (i / total_clips) * 40
-                report(f"🎬 Renderizando clipe {i}/{total_clips}: '{title}' ({start:.1f}s - {end:.1f}s)")
-                report(f"⏳ {int(percent)}% - Renderizando clipe {i}/{total_clips}...")
-
-                # Gera legendas
-                ass_path = None
-                words = []
-                if config.BURN_SUBTITLES:
-                    words = words_for_range(transcript, start, end)
-                    ass_path = str(job_temp_dir / f"clip_{file_number}.ass")
-                    save_ass_file(words, start, ass_path)
-
-                # Remove acentos (á -> a, ç -> c, etc.) ANTES de filtrar, senão o nome do
-                # arquivo em disco fica com acento e diverge do secure_filename() usado
-                # na rota /output do server.py -> causa 404 (tela preta) só nesses clipes.
-                normalized_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
-                safe_title = "".join(c for c in normalized_title if c.isalnum() or c in " -_").strip().replace(" ", "_")[:50]
-                output_filename = f"{file_number:02d}_{safe_title or 'clip'}.mp4"
-                output_path = str(job_output_dir / output_filename)
-
-                # Renderiza o clipe
-                cut_and_reformat(
-                    source_video=video_path,
-                    start=start,
-                    end=end,
-                    output_path=output_path,
-                    ass_subtitle_path=ass_path,
+                chunk_result = transcribe_range(
+                    video_path,
+                    start=chunk_start,
+                    duration=chunk_dur,
+                    progress_cb=lambda msg: report(f"   {msg}"),
+                    job_temp_dir=job_temp_dir,
+                    chunk_index=chunk_idx,
                 )
-
-                # Gera thumbnail automático do clipe renderizado
-                try:
-                    generate_thumbnail_for_clip(
-                        {"path": output_path, "title": title},
-                        job_id,
-                    )
-                except Exception as e:
-                    report(f"⚠️ Falha ao gerar thumbnail do clipe {i}: {e}")
-
-                results.append({
-                    "index": file_number - 1,
-                    "file": output_filename,
-                    "path": output_path,
-                    "start": start,
-                    "end": end,
-                    "duration": round(end - start, 1),
-                    "title": title,
-                    "hook": clip.get("hook", ""),
-                    "reason": clip.get("reason", ""),
-                    "words": words,
-                })
-                
-                report(f"✅ Clipe {i}/{total_clips} renderizado com sucesso!")
-                
             except Exception as e:
-                report(f"❌ Erro ao renderizar clipe {i}: {str(e)}")
+                report(f"❌ Erro ao transcrever bloco {chunk_idx + 1}: {str(e)}")
                 report(traceback.format_exc())
-                # Continua com os próximos clipes
+                # Pula este bloco e continua com o próximo
+                continue
+
+            transcript = chunk_result
+            segments = transcript.get("segments", [])
+
+            # Salva transcript parcial acumulado (pra retomada futura)
+            partial_path = job_temp_dir / "transcript_accumulated.json"
+            try:
+                # Carrega acumulado anterior se existir
+                accumulated = []
+                if partial_path.exists():
+                    try:
+                        accumulated = json.loads(partial_path.read_text(encoding="utf-8")).get("segments", [])
+                    except Exception:
+                        accumulated = []
+                accumulated.extend(segments)
+                partial_path.write_text(
+                    json.dumps({"language": transcript.get("language", "pt"), "segments": accumulated},
+                               ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            except Exception as e:
+                report(f"⚠️ Não consegui salvar transcript acumulado: {e}")
+
+            report(f"✅ Bloco {chunk_idx + 1} transcrito ({len(segments)} segmentos)")
+
+            # --- PASSO 2: Selecionar clipes deste bloco com a IA ---
+            report("🧠 Pedindo pra IA selecionar os melhores trechos deste bloco...")
+            clips = []
+            try:
+                def clip_selector_progress(fraction, msg):
+                    report(f"   {msg}")
+
+                clips = select_clips(
+                    transcript,
+                    progress_cb=clip_selector_progress,
+                    max_clips_override=clips_por_bloco,
+                    tone_filter=tone_filter,
+                )
+                report(f"✅ {len(clips)} clipes selecionados pela IA neste bloco.")
+            except Exception as e:
+                report(f"⚠️ IA falhou na seleção deste bloco: {str(e)}")
+                clips = _fallback_clips(segments, chunk_end, clips_por_bloco)
+                report(f"✅ {len(clips)} clipes criados automaticamente (fallback sem IA).")
+
+            if not clips:
+                report(f"⚠️ Nenhum clipe gerado para o bloco {chunk_idx + 1}, pulando.")
+                continue
+
+            # --- PASSO 3: Renderizar clipes deste bloco ---
+            total_clips_bloco = len(clips)
+            for i, clip in enumerate(clips, start=1):
+                try:
+                    start, end = clip["start"], clip["end"]
+                    title = clip.get("title", f"clip_{index_offset + i}")
+                    file_number = index_offset + i
+
+                    percent = 55 + (i / total_clips_bloco) * 40
+                    report(f"🎬 Renderizando clipe {i}/{total_clips_bloco}: '{title}' ({start:.1f}s - {end:.1f}s)")
+                    report(f"⏳ {int(percent)}% - Renderizando...")
+
+                    # Gera legendas
+                    ass_path = None
+                    words = []
+                    if config.BURN_SUBTITLES:
+                        words = words_for_range(transcript, start, end)
+                        ass_path = str(job_temp_dir / f"clip_{file_number}.ass")
+                        save_ass_file(words, start, ass_path)
+
+                    # Remove acentos do nome do arquivo
+                    normalized_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+                    safe_title = "".join(c for c in normalized_title if c.isalnum() or c in " -_").strip().replace(" ", "_")[:50]
+                    output_filename = f"{file_number:02d}_{safe_title or 'clip'}.mp4"
+                    output_path = str(job_output_dir / output_filename)
+
+                    # Renderiza o clipe
+                    cut_and_reformat(
+                        source_video=video_path,
+                        start=start,
+                        end=end,
+                        output_path=output_path,
+                        ass_subtitle_path=ass_path,
+                    )
+
+                    # Gera thumbnail automático
+                    try:
+                        generate_thumbnail_for_clip(
+                            {"path": output_path, "title": title},
+                            job_id,
+                        )
+                    except Exception as e:
+                        report(f"⚠️ Falha ao gerar thumbnail do clipe {i}: {e}")
+
+                    results.append({
+                        "index": file_number - 1,
+                        "file": output_filename,
+                        "path": output_path,
+                        "start": start,
+                        "end": end,
+                        "duration": round(end - start, 1),
+                        "title": title,
+                        "hook": clip.get("hook", ""),
+                        "reason": clip.get("reason", ""),
+                        "words": words,
+                    })
+
+                    report(f"✅ Clipe {i}/{total_clips_bloco} renderizado com sucesso!")
+
+                except Exception as e:
+                    report(f"❌ Erro ao renderizar clipe {i}: {str(e)}")
+                    report(traceback.format_exc())
+                    continue
+
+            index_offset += total_clips_bloco
+
+            # --- Salva report parcial após cada bloco ---
+            report_data = {
+                "job_id": job_id,
+                "source_video": video_path,
+                "clips": results,
+                "chunks_done": chunk_idx + 1,
+                "total_chunks": num_chunks,
+                "partial": chunk_idx + 1 < num_chunks,
+            }
+            (job_output_dir / "report.json").write_text(
+                json.dumps(report_data, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            report(f"💾 Report parcial salvo ({len(results)} clipes até agora)")
 
         # ==========================================
         # FINALIZAÇÃO
@@ -264,13 +323,16 @@ def process_video(
             "job_id": job_id,
             "source_video": video_path,
             "clips": results,
+            "chunks_done": num_chunks,
+            "total_chunks": num_chunks,
+            "partial": False,
         }
         (job_output_dir / "report.json").write_text(
             json.dumps(report_data, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        
+
         return report_data
-        
+
     except Exception as e:
         report(f"❌ ERRO FATAL no pipeline: {str(e)}")
         report(traceback.format_exc())

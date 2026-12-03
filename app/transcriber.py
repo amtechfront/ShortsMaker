@@ -1,17 +1,12 @@
-# app/transcriber.py (versão com faster-whisper)
+# app/transcriber.py (versão com faster-whisper, salvamento incremental e transcrição por range)
 import subprocess
 import uuid
+import json
 from pathlib import Path
 from faster_whisper import WhisperModel
 from app import config
 
-# Duração de cada pedaço de áudio processado por vez (segundos). O Whisper/
-# faster-whisper calcula o espectrograma do áudio INTEIRO de uma vez só antes
-# de começar a transcrever -- num vídeo de 50 minutos isso pede um array de
-# ~460MB contíguos, e se a máquina estiver com pouca RAM livre (navegador
-# aberto, etc.) a alocação falha. Cortando o áudio em pedaços de ~10 minutos
-# ANTES de mandar pro Whisper, cada chamada só precisa de uma fração disso.
-CHUNK_SECONDS = 600  # 10 minutos
+# Duração de cada pedaço de áudio processado por vez (segundos). O Whisper/\n# faster-whisper calcula o espectrograma do áudio INTEIRO de uma vez só antes\n# de começar a transcrever -- num vídeo de 50 minutos isso pede um array de\n# ~460MB contíguos, e se a máquina estiver com pouca RAM livre (navegador\n# aberto, etc.) a alocação falha. Cortando o áudio em pedaços de ~10 minutos\n# ANTES de mandar pro Whisper, cada chamada só precisa de uma fração disso.\nCHUNK_SECONDS = 600  # 10 minutos
 
 
 def _get_audio_duration(video_path: str) -> float:
@@ -33,15 +28,6 @@ def _run_ffmpeg_extract(cmd: list[str], timeout: int, expected_duration: float |
                          duration_tolerance: float = 0.5) -> tuple[bool, str]:
     """
     Roda o comando ffmpeg e retorna (output_ok, stderr_tail).
-
-    Se expected_duration for informado, também confere se a duração REAL do
-    áudio gerado bate com o esperado (dentro de duration_tolerance segundos).
-    Isso pega um problema sutil: pacotes AAC corrompidos descartados
-    (-fflags +discardcorrupt) fazem o ffmpeg gerar um arquivo válido só que
-    mais CURTO que o trecho pedido -- passa despercebido só olhando o
-    tamanho do arquivo, mas desalinha a legenda em relação ao vídeo daquele
-    ponto em diante (tudo depois do pacote descartado fica com timestamp
-    adiantado, mostrando texto de um trecho errado).
     """
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     output_path = cmd[-1]
@@ -64,35 +50,19 @@ def _run_ffmpeg_extract(cmd: list[str], timeout: int, expected_duration: float |
 
 def _extract_audio_chunk(video_path: str, start: float, duration: float, output_path: str):
     """
-    Extrai só o áudio de um trecho do vídeo, como WAV mono 16kHz (formato que
-    o Whisper já espera internamente) -- bem mais leve e rápido de gerar do
-    que reprocessar o vídeo inteiro, e evita carregar tudo de uma vez.
-
-    Tenta em duas passadas: a primeira é rápida (seek antes do -i) e cobre a
-    maioria dos vídeos, mesmo com alguns pacotes AAC corrompidos. Se o trecho
-    tiver corrupção severa e essa passada não gerar áudio válido nenhum, tenta
-    de novo com seek preciso (depois do -i, decodifica desde o início) e
-    tolerância total a erro de pacote -- mais lento, mas recupera bem mais
-    áudio em trechos muito danificados (comum em vídeos baixados do YouTube).
+    Extrai só o áudio de um trecho do vídeo, como WAV mono 16kHz.
+    Tenta em duas passadas: rápida (seek antes do -i) e robusta (seek depois do -i).
     """
     fast_cmd = [
         "ffmpeg",
-        "-hide_banner",  # sem isso, o banner de build (versão + ~80 flags
-                         # --enable-x) sozinho já passa de 1500 caracteres e
-                         # engole a mensagem de erro real, não importa de
-                         # quanto stderr a gente pegue
-        "-fflags", "+discardcorrupt+genpts",  # ignora pacotes corrompidos em vez
-                                               # de abortar (comum em áudio AAC de
-                                               # vídeos baixados do YouTube)
+        "-hide_banner",
+        "-fflags", "+discardcorrupt+genpts",
         "-err_detect", "ignore_err",
         "-ss", str(start),
         "-i", video_path,
         "-t", str(duration),
-        "-vn",  # descarta vídeo, só o áudio interessa
-        "-af", "aresample=async=1:min_hard_comp=0.100000:first_pts=0",  # recompõe o
-                # sincronismo com silêncio no lugar de pacotes corrompidos descartados
-                # -- sem isso, o áudio fica mais curto que o trecho pedido e a legenda
-                # desalinha do vídeo a partir do ponto onde algo foi descartado
+        "-vn",
+        "-af", "aresample=async=1:min_hard_comp=0.100000:first_pts=0",
         "-acodec", "pcm_s16le",
         "-ar", "16000",
         "-ac", "1",
@@ -103,14 +73,8 @@ def _extract_audio_chunk(video_path: str, start: float, duration: float, output_
     if output_ok:
         return
 
-    print(f"⚠️ Extração rápida falhou no trecho {start:.0f}s-{start+duration:.0f}s "
-          f"(provável corrupção severa de AAC). Tentando de novo com seek preciso "
-          f"e tolerância total a erro...")
+    print(f"⚠️ Extração rápida falhou no trecho {start:.0f}s-{start+duration:.0f}s. Tentando robusta...")
 
-    # Passada 2: seek DEPOIS do -i (decodifica desde o início do vídeo até o
-    # ponto de partida, mais lento porém muito mais robusto contra corrupção),
-    # -max_error_rate 1.0 (aceita 100% de pacotes com erro sem abortar) e
-    # aresample com correção de sincronismo pra compensar os pacotes perdidos.
     robust_cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -128,29 +92,36 @@ def _extract_audio_chunk(video_path: str, start: float, duration: float, output_
         "-y",
         output_path,
     ]
-    # timeout maior porque decodifica desde o início do vídeo até `start`
     robust_timeout = max(180, int(start / 10) + 120)
     output_ok, err_tail = _run_ffmpeg_extract(robust_cmd, timeout=robust_timeout, expected_duration=duration)
 
     if not output_ok:
         raise RuntimeError(
-            f"Falha ao extrair trecho de áudio ({start:.0f}s-{start+duration:.0f}s) mesmo "
-            f"após tentativa com seek preciso e tolerância total a erro. O trecho de áudio "
-            f"original provavelmente está corrompido demais para recuperar.\n"
-            f"comando: {' '.join(robust_cmd)}\n--- stderr (final) ---\n{err_tail}"
+            f"Falha ao extrair trecho de áudio ({start:.0f}s-{start+duration:.0f}s) mesmo após "
+            f"tentativa robusta.\\ncomando: {' '.join(robust_cmd)}\\nstderr: {err_tail}"
         )
 
-    print(f"✅ Extração robusta recuperou áudio válido ({Path(output_path).stat().st_size} bytes) "
-          f"para o trecho {start:.0f}s-{start+duration:.0f}s.")
+
+def _save_partial_transcript(job_temp_dir: Path, chunk_index: int, segments: list[dict], language: str | None):
+    """Salva a transcrição parcial de um chunk no disco, pra não perder se der erro depois."""
+    partial_path = job_temp_dir / f"transcript_chunk_{chunk_index:03d}.json"
+    data = {
+        "language": language or "pt",
+        "chunk_index": chunk_index,
+        "segments": segments,
+        "partial": True,
+    }
+    partial_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return partial_path
 
 
-def transcribe(video_path, progress_cb=None):
+def transcribe_range(video_path: str, start: float, duration: float, progress_cb=None,
+                     job_temp_dir: Path | None = None, chunk_index: int | None = None) -> dict:
     """
-    Transcreve vídeo usando Faster-Whisper, processando o áudio em pedaços de
-    CHUNK_SECONDS por vez pra manter o uso de memória baixo (importante em
-    vídeos longos ou máquinas com pouca RAM livre).
-    progress_cb(str) opcional: chamado com mensagens de status,
-    incluindo progresso real (% do áudio já transcrito).
+    Transcreve um range específico do vídeo (start a start+duration) e devolve
+    os segmentos com timestamps ABSOLUTOS (somado o offset `start`).
+
+    Se job_temp_dir e chunk_index forem informados, salva parcial no disco.
     """
     def report(msg):
         print(msg)
@@ -158,7 +129,70 @@ def transcribe(video_path, progress_cb=None):
             progress_cb(msg)
 
     report(f"📝 Carregando modelo Whisper ({config.WHISPER_MODEL_SIZE})...")
+    model = WhisperModel(
+        config.WHISPER_MODEL_SIZE,
+        device=config.WHISPER_DEVICE,
+        compute_type=config.WHISPER_COMPUTE_TYPE
+    )
 
+    report(f"🎤 Transcrevendo trecho {start:.0f}s - {start + duration:.0f}s")
+
+    chunk_wav_path = config.TEMP_DIR / f"chunk_{uuid.uuid4().hex[:8]}.wav"
+    try:
+        _extract_audio_chunk(video_path, start, duration, str(chunk_wav_path))
+
+        segments, info = model.transcribe(
+            str(chunk_wav_path),
+            word_timestamps=True,
+            language=None,
+            beam_size=5
+        )
+
+        detected_language = info.language
+        result_segments = []
+        for seg in segments:
+            segment = {
+                "start": seg.start + start,
+                "end": seg.end + start,
+                "text": seg.text.strip(),
+                "words": [
+                    {
+                        "word": word.word.strip(),
+                        "start": word.start + start,
+                        "end": word.end + start,
+                    }
+                    for word in seg.words
+                ],
+            }
+            result_segments.append(segment)
+
+        report(f"✅ Trecho concluído! {len(result_segments)} segmentos detectados.")
+
+        if job_temp_dir is not None and chunk_index is not None:
+            _save_partial_transcript(job_temp_dir, chunk_index, result_segments, detected_language)
+
+        return {
+            "language": detected_language,
+            "segments": result_segments,
+            "chunk_start": start,
+            "chunk_end": start + duration,
+        }
+    finally:
+        chunk_wav_path.unlink(missing_ok=True)
+
+
+def transcribe_whole(video_path, progress_cb=None, job_temp_dir: Path | None = None) -> dict:
+    """
+    Transcreve o vídeo inteiro em chunks de CHUNK_SECONDS, salvando parcial
+    a cada chunk. Mantido para compatibilidade, mas o novo pipeline usa
+    transcribe_range por bloco.
+    """
+    def report(msg):
+        print(msg)
+        if progress_cb:
+            progress_cb(msg)
+
+    report(f"📝 Carregando modelo Whisper ({config.WHISPER_MODEL_SIZE})...")
     model = WhisperModel(
         config.WHISPER_MODEL_SIZE,
         device=config.WHISPER_DEVICE,
@@ -166,19 +200,13 @@ def transcribe(video_path, progress_cb=None):
     )
 
     report(f"🎤 Transcrevendo vídeo: {video_path}")
-
     total_duration = _get_audio_duration(video_path)
     if total_duration <= 0:
-        # Não conseguiu descobrir a duração via ffprobe -- cai pro modo antigo
-        # (arquivo inteiro de uma vez), melhor do que travar sem transcrever nada.
-        report("⚠️ Não foi possível determinar a duração do vídeo -- transcrevendo sem dividir em pedaços.")
+        report("⚠️ Não foi possível determinar a duração -- transcrevendo sem dividir.")
         return _transcribe_whole(model, video_path, report)
 
-    num_chunks = max(1, -(-int(total_duration) // CHUNK_SECONDS))  # ceil division
-    report(f"⏳ Isso pode levar alguns minutos... (processando em {num_chunks} pedaço(s) de ~{CHUNK_SECONDS//60}min pra economizar memória)")
-
-    chunk_dir = config.TEMP_DIR / "whisper_chunks"
-    chunk_dir.mkdir(parents=True, exist_ok=True)
+    num_chunks = max(1, -(-int(total_duration) // CHUNK_SECONDS))
+    report(f"⏳ Processando em {num_chunks} pedaço(s) de ~{CHUNK_SECONDS//60}min")
 
     result_segments = []
     detected_language = None
@@ -189,50 +217,24 @@ def transcribe(video_path, progress_cb=None):
     while chunk_start < total_duration:
         chunk_index += 1
         chunk_duration = min(CHUNK_SECONDS, total_duration - chunk_start)
-        chunk_wav_path = chunk_dir / f"chunk_{uuid.uuid4().hex[:8]}.wav"
+        result = transcribe_range(
+            video_path, chunk_start, chunk_duration,
+            progress_cb=lambda msg: progress_cb(msg) if progress_cb else None,
+            job_temp_dir=job_temp_dir,
+            chunk_index=chunk_index,
+        )
+        if detected_language is None:
+            detected_language = result["language"]
+        result_segments.extend(result["segments"])
 
-        try:
-            _extract_audio_chunk(video_path, chunk_start, chunk_duration, str(chunk_wav_path))
-
-            segments, info = model.transcribe(
-                str(chunk_wav_path),
-                word_timestamps=True,
-                language=detected_language,  # depois do 1º pedaço, trava o idioma detectado (evita trocar de idioma no meio por ruído)
-                beam_size=5
-            )
-
-            if detected_language is None:
-                detected_language = info.language
-
-            for seg in segments:
-                segment = {
-                    "start": seg.start + chunk_start,
-                    "end": seg.end + chunk_start,
-                    "text": seg.text.strip(),
-                    "words": []
-                }
-                for word in seg.words:
-                    segment["words"].append({
-                        "word": word.word.strip(),
-                        "start": word.start + chunk_start,
-                        "end": word.end + chunk_start,
-                    })
-                result_segments.append(segment)
-
-                pct = int(min((seg.end + chunk_start) / total_duration, 1.0) * 100)
-                if pct != last_reported_pct:
-                    last_reported_pct = pct
-                    report(f"⏳ {pct}% - Transcrevendo áudio... ({seg.end + chunk_start:.0f}s / {total_duration:.0f}s)")
-
-        finally:
-            # Remove o WAV temporário assim que termina esse pedaço, não precisa
-            # acumular todos os pedaços em disco até o fim.
-            chunk_wav_path.unlink(missing_ok=True)
+        pct = int(min(chunk_start / total_duration, 1.0) * 100)
+        if pct != last_reported_pct:
+            last_reported_pct = pct
+            report(f"⏳ {pct}% - Transcrevendo... ({chunk_start:.0f}s / {total_duration:.0f}s)")
 
         chunk_start += CHUNK_SECONDS
 
     report(f"✅ Transcrição concluída! {len(result_segments)} segmentos detectados.")
-
     return {
         "language": detected_language or "pt",
         "segments": result_segments
@@ -240,14 +242,13 @@ def transcribe(video_path, progress_cb=None):
 
 
 def _transcribe_whole(model, video_path, report):
-    """Modo antigo (sem dividir em pedaços) -- usado só como fallback se o ffprobe falhar."""
+    """Modo antigo (sem dividir) -- fallback se ffprobe falhar."""
     segments, info = model.transcribe(
         video_path,
         word_timestamps=True,
         language=None,
         beam_size=5
     )
-
     total_duration = info.duration or 0
     result_segments = []
     last_reported_pct = -1
@@ -256,24 +257,22 @@ def _transcribe_whole(model, video_path, report):
             "start": seg.start,
             "end": seg.end,
             "text": seg.text.strip(),
-            "words": []
+            "words": [
+                {
+                    "word": word.word.strip(),
+                    "start": word.start,
+                    "end": word.end
+                }
+                for word in seg.words
+            ],
         }
-        for word in seg.words:
-            segment["words"].append({
-                "word": word.word.strip(),
-                "start": word.start,
-                "end": word.end
-            })
         result_segments.append(segment)
-
         if total_duration > 0:
             pct = int(min(seg.end / total_duration, 1.0) * 100)
             if pct != last_reported_pct:
                 last_reported_pct = pct
-                report(f"⏳ {pct}% - Transcrevendo áudio... ({seg.end:.0f}s / {total_duration:.0f}s)")
-
+                report(f"⏳ {pct}% - Transcrevendo... ({seg.end:.0f}s / {total_duration:.0f}s)")
     report(f"✅ Transcrição concluída! {len(result_segments)} segmentos detectados.")
-
     return {
         "language": info.language,
         "segments": result_segments
