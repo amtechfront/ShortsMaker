@@ -16,6 +16,7 @@ from openai import (
 )
 from app import config
 from app import settings as app_settings
+from app.llm import build_rotator
 
 SYSTEM_PROMPT = """Você é um editor de vídeo especialista em criar Shorts/Reels virais para YouTube, \
 TikTok e Instagram. Você analisa transcrições com timestamps e identifica os trechos com maior \
@@ -131,13 +132,7 @@ def generate_social_caption(
 
     creators = [c.strip() for c in (creators or []) if c and c.strip()]
 
-    key_model_pairs = app_settings.get_api_keys_with_models()
-
-    rotating_client = _KeyRotatingClient(
-        key_model_pairs=key_model_pairs,
-        base_url=config.GLM_API_BASE,
-        timeout=config.GLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    rotating_client = build_rotator(timeout=config.GLM_REQUEST_TIMEOUT_SECONDS)
 
     spoken_text = " ".join(w.get("word", "") for w in words).strip()
     if not spoken_text:
@@ -157,7 +152,7 @@ Motivo do corte: {reason or "(nenhum)"}
 {PLATFORM_INSTRUCTIONS[platform]}
 """
 
-    raw_text = _call_glm_with_retry(rotating_client, user_prompt, config.CLIP_SELECTOR_MAX_RETRIES, system_prompt=CAPTION_SYSTEM_PROMPT)
+    raw_text = call_llm_with_retry(rotating_client, user_prompt, config.CLIP_SELECTOR_MAX_RETRIES, system_prompt=CAPTION_SYSTEM_PROMPT)
 
     raw_text = raw_text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     json_match = re.search(r'\{.*\}', raw_text, re.DOTALL)
@@ -497,11 +492,7 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
     key_model_pairs = app_settings.get_api_keys_with_models()
     max_clips_total = max_clips_override or config.MAX_CLIPS_PER_VIDEO
 
-    rotating_client = _KeyRotatingClient(
-        key_model_pairs=key_model_pairs,
-        base_url=config.GLM_API_BASE,
-        timeout=config.GLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    rotating_client = build_rotator(timeout=config.GLM_REQUEST_TIMEOUT_SECONDS)
 
     def report(fraction, msg):
         print(f"[clip_selector] {msg}")
@@ -515,8 +506,8 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
         return []
 
     total_chunks = len(chunks)
-    key_info = f" ({len(key_model_pairs)} chave(s) configurada(s), com rotação automática)" if len(key_model_pairs) > 1 else ""
-    report(0.0, f"Transcrição dividida em {total_chunks} bloco(s) de ~{config.CLIP_SELECTOR_CHUNK_SECONDS:.0f}s pra evitar timeout da IA{key_info}")
+    provider_info = f" ({len(rotating_client.providers)} provedor(es) com rotação automática)" if rotating_client.has_multiple() else ""
+    report(0.0, f"Transcrição dividida em {total_chunks} bloco(s) de ~{config.CLIP_SELECTOR_CHUNK_SECONDS:.0f}s pra evitar timeout da IA{provider_info}")
 
     # Quantos clipes pedir de cada bloco, distribuindo o total desejado entre os blocos.
     # Pede uma folga (1.5x) quando há exclude_ranges, já que alguns retornos serão
@@ -531,7 +522,7 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
 
         try:
             user_prompt = _build_user_prompt(chunk_segments, transcript.get("language", "pt"), max_clips_per_chunk, tone_filter=tone_filter, exclude_ranges=exclude_ranges)
-            raw_text = _call_glm_with_retry(rotating_client, user_prompt, config.CLIP_SELECTOR_MAX_RETRIES)
+            raw_text = call_llm_with_retry(rotating_client, user_prompt, config.CLIP_SELECTOR_MAX_RETRIES)
             chunk_clips = _parse_clips_json(raw_text)
             all_clips.extend(chunk_clips)
             report(i / total_chunks, f"Bloco {i}/{total_chunks} concluído — {len(chunk_clips)} clipe(s) encontrado(s)")
@@ -564,3 +555,84 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
 
     # Limita ao total desejado no final (mantém a ordem: melhores de cada bloco primeiro)
     return all_clips[:max_clips_total]
+
+
+def call_llm_with_retry(
+    rotator: "ProviderRotator",
+    user_prompt: str,
+    max_retries: int,
+    system_prompt: str = SYSTEM_PROMPT,
+) -> str:
+    """
+    Chama a LLM com rotação automática de provedores em caso de falha.
+
+    Se houver mais de um provedor, um erro de rate limit (429) ou de
+    autenticação troca IMEDIATAMENTE para o próximo provedor, sem esperar
+    o backoff completo. Só cai no backoff normal quando todos já foram
+    tentados nessa rodada.
+    """
+    from openai import (
+        APIConnectionError, APIError, APITimeoutError,
+        AuthenticationError, PermissionDeniedError, RateLimitError,
+    )
+
+    last_error = None
+    providers_tried_this_round = 0
+    total_providers = len(rotator.clients)
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = rotator.current_client.chat.completions.create(
+                model=rotator.current_model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                max_tokens=2000,
+                temperature=0.7,
+                stream=False,
+            )
+            return response.choices[0].message.content.strip()
+
+        except (RateLimitError, AuthenticationError, PermissionDeniedError) as e:
+            last_error = e
+            providers_tried_this_round += 1
+
+            if rotator.has_multiple() and providers_tried_this_round < total_providers:
+                print(
+                    f"⚠️ Provedor #{rotator.current_index + 1} "
+                    f"({rotator.current.name}) falhou ({type(e).__name__}). "
+                    f"Tentando o próximo provedor..."
+                )
+                rotator.rotate()
+                continue
+
+            # Já tentou todos os provedores — agora espera e tenta de novo
+            providers_tried_this_round = 0
+            if isinstance(e, RateLimitError):
+                wait = _wait_seconds_for_rate_limit(e, attempt)
+                print(
+                    f"⚠️ Rate limit (429) em todos os provedores, "
+                    f"tentativa {attempt}/{max_retries}. Esperando {wait:.0f}s..."
+                )
+            else:
+                wait = min(5 * attempt, 20)
+                print(
+                    f"⚠️ Erro de autenticação em todos os provedores, "
+                    f"tentativa {attempt}/{max_retries}. Esperando {wait}s..."
+                )
+            if attempt < max_retries:
+                time.sleep(wait)
+                rotator.rotate()
+
+        except (APITimeoutError, APIConnectionError, APIError) as e:
+            last_error = e
+            wait = min(5 * attempt, 20)
+            print(
+                f"⚠️ Tentativa {attempt}/{max_retries} falhou ({e}). "
+                f"Tentando de novo em {wait}s..."
+            )
+            if attempt < max_retries:
+                time.sleep(wait)
+
+    raise last_error
