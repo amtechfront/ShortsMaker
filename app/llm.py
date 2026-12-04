@@ -87,12 +87,12 @@ def build_providers_from_settings() -> list[ProviderConfig]:
 
     api_keys = settings.get("api_keys", [])
     api_key_models = settings.get("api_key_models", [])
-    default_model = settings.get("model", "z-ai/glm-5.2")
+    default_model = settings.get("model", "z-ai/glm-5.3-flash")
 
     for i, key in enumerate(api_keys):
         if not key:
             continue
-        model = (api_key_models[i] if i < len(api_key_models) else "") or default_model or "z-ai/glm-5.2"
+        model = (api_key_models[i] if i < len(api_key_models) else "") or default_model or "z-ai/glm-5.3-flash"
         providers.append(ProviderConfig(
             name=f"NVIDIA Chave {i + 1}",
             provider="nvidia",

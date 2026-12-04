@@ -14,7 +14,7 @@ from openai import OpenAI
 @dataclass
 class ProviderConfig:
     """Configuração de um provedor de IA."""
-    name: str                      # nome exibido (ex: "NVIDIA GLM 5.2")
+    name: str                      # nome exibido (ex: "NVIDIA")
     provider: str                  # "nvidia", "openai", "groq", "openrouter", ...
     api_key: str                   # chave da API
     model: str                     # modelo a ser usado
@@ -60,7 +60,7 @@ class ProviderRotator:
     def current_model(self) -> str:
         model = self.current.model or ""
         if not model:
-            model = "z-ai/glm-5.2"
+            model = "z-ai/glm-5.3-flash"
         return model
 
     def rotate(self) -> None:

@@ -27,7 +27,7 @@
             Modelo
             <span class="status-badge {{ 'ok' if model else 'missing' }}" style="background:var(--color-success-bg); color:var(--color-success); border-color:var(--color-success-border);">{{ 'configurado' if model else 'não definido' }}</span>
           </label>
-          <input type="text" name="model" placeholder="ex: z-ai/glm-5.2" value="{{ model }}">
+          <input type="text" name="model" placeholder="ex: z-ai/glm-5.3-flash" value="{{ model }}">
           <p class="hint">Nome do modelo usado na API (compatível com a NVIDIA/OpenAI-style).</p>
         </div>
 

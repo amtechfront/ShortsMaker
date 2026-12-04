@@ -19,7 +19,7 @@ from app import settings as app_settings
 from app.llm import build_rotator
 
 # Modelo de fallback quando o modelo configurado (.env / settings) não existe
-# na API da NVIDIA (erro 404). O z-ai/glm-5.2 é o padrão original que funciona.
+# na API da NVIDIA (erro 404). O z-ai/glm-5.3-flash é o padrão original que funciona.
 FALLBACK_MODEL = "z-ai/glm-5.3-flash"
 
 SYSTEM_PROMPT = """Você é um editor de vídeo especialista em criar Shorts/Reels virais para YouTube, \
@@ -335,7 +335,7 @@ class _KeyRotatingClient:
     def current_model(self) -> str:
         model = self.models[self.current_index] or ""
         if not model:
-            model = "z-ai/glm-5.2"  # fallback pro modelo padrão que funciona na NVIDIA
+            model = "z-ai/glm-5.3-flash"  # fallback pro modelo padrão que funciona na NVIDIA
         return model
 
     def rotate(self):
@@ -397,7 +397,10 @@ def _call_glm_with_retry(rotating_client: "_KeyRotatingClient", user_prompt: str
                 temperature=0.7,
                 stream=False
             )
-            return response.choices[0].message.content.strip()
+            content = response.choices[0].message.content
+            if not content:
+                raise ValueError("API retornou conteúdo vazio (None ou string vazia)")
+            return content.strip()
 
         except NotFoundError as e:
             # 404: modelo não existe na API. Não adianta retry com o mesmo modelo.
@@ -716,7 +719,10 @@ def call_llm_with_retry(
                 temperature=0.7,
                 stream=False,
             )
-            return response.choices[0].message.content.strip()
+            content = response.choices[0].message.content
+            if not content:
+                raise ValueError("API retornou conteúdo vazio (None ou string vazia)")
+            return content.strip()
 
         except (RateLimitError, AuthenticationError, PermissionDeniedError) as e:
             last_error = e

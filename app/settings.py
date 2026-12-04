@@ -9,7 +9,7 @@ Suporta várias chaves (até 3) pra rotação automática: se uma chave travar
 
 Cada chave pode ter um MODELO PRÓPRIO (opcional) -- útil quando as chaves são
 de contas diferentes com liberação pra modelos diferentes na mesma API (ex.
-NVIDIA integrate.api.nvidia.com: uma conta liberada pro z-ai/glm-5.2, outra
+NVIDIA integrate.api.nvidia.com: uma conta liberada pro z-ai/glm-5.3-flash, outra
 só pro nvidia/nemotron-3-ultra). Se a chave não tiver modelo próprio definido,
 usa o "Modelo padrão" geral.
 """
