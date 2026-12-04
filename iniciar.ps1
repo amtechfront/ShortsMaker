@@ -1,14 +1,18 @@
 # iniciar.ps1 — Shorts Maker com GTX 1660 Ti
-Write-Host "🎬 Iniciando Shorts Maker com GPU (GTX 1660 Ti)..." -ForegroundColor Cyan
+Write-Host "🎬 Iniciando Shorts Maker..." -ForegroundColor Cyan
 
+# Renderização de vídeo: usa encoder dedicado da GPU (NVENC)
 $env:VIDEO_ENCODER = "h264_nvenc"
-$env:WHISPER_DEVICE = "cuda"
 
-Write-Host "   VIDEO_ENCODER = $env:VIDEO_ENCODER" -ForegroundColor Green
-Write-Host "   WHISPER_DEVICE = $env:WHISPER_DEVICE" -ForegroundColor Green
+# Transcrição: usa CPU (mais estável, não precisa de CUDA DLLs)
+$env:WHISPER_DEVICE = "cpu"
+
+Write-Host "   VIDEO_ENCODER = $env:VIDEO_ENCODER (GPU NVENC)" -ForegroundColor Green
+Write-Host "   WHISPER_DEVICE = $env:WHISPER_DEVICE (CPU)" -ForegroundColor Green
 Write-Host "" -ForegroundColor Cyan
-Write-Host "A GTX 1660 Ti e placa dedicada, usar a GPU e seguro." -ForegroundColor Yellow
-Write-Host "Para voltar pra CPU, rode python run.py normalmente." -ForegroundColor Yellow
+Write-Host "Renderização na GPU, transcrição na CPU." -ForegroundColor Yellow
+Write-Host "Para usar transcrição na GPU, instale: uv pip install nvidia-cublas-cu12 nvidia-cudnn-cu12" -ForegroundColor Yellow
+Write-Host "Para voltar tudo pra CPU, rode python run.py normalmente." -ForegroundColor Yellow
 Write-Host "" -ForegroundColor Cyan
 
 python run.py
