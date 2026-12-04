@@ -1,3 +1,4 @@
+import os
 """
 Orquestra o pipeline completo com fluxo INTERLEAVADO por blocos de 10 min:
 
@@ -39,61 +40,43 @@ def _get_audio_duration(video_path: str) -> float:
         return 0.0
 
 
-def _fallback_clips(segments: list[dict], video_end: float, max_clips: int) -> list[dict]:
-    """Cria clipes por tempo fixo quando a IA falha."""
-    if not segments:
-        return [{
-            "start": 0.0,
-            "end": round(video_end, 2),
-            "title": "Vídeo completo",
-            "hook": "IA indisponível",
-            "reason": "Fallback -- vídeo inteiro como um clipe.",
-            "category": "",
-        }]
-
+def _fallback_clips(segments: list[dict], video_end: float, max_clips: int,
+                    chunk_start: float = 0.0) -> list[dict]:
+    """
+    Cria clipes por tempo quando a IA falha, dentro do bloco atual
+    (chunk_start até video_end, tempos absolutos do vídeo original).
+    Cada clipe termina numa pausa natural da fala, entre MIN e MAX segundos.
+    """
     min_s = config.MIN_CLIP_SECONDS
-    clip_duration = min_s
-    start = 0.0
-    idx = 1
+    max_s = config.MAX_CLIP_SECONDS
+    ends = sorted(seg["end"] for seg in segments)
+
     clips = []
-
+    start = chunk_start
+    idx = 1
     while start < video_end and len(clips) < max_clips:
-        end = min(start + clip_duration, video_end)
-        if end - start < min_s and start > 0:
+        remaining = video_end - start
+        if clips and remaining < min_s:
             break
-
-        # Tenta achar ponto de pausa na transcrição perto do fim
-        corte = end
-        for seg in segments:
-            if start < seg["start"] < end:
-                corte = seg["end"]
-                break
-        if corte <= start:
-            corte = end
-
+        # primeiro fim de frase que deixa o clipe com pelo menos min_s e no máximo max_s
+        corte = next((e for e in ends if start + min_s <= e <= start + max_s), None)
+        if corte is None:
+            corte = min(start + min_s, video_end)
+        corte = min(corte, video_end)
+        if corte - start < min_s:
+            break  # sobrou menos que o mínimo: não gera clipe curto
         clips.append({
             "start": round(start, 2),
-            "end": round(min(corte, video_end), 2),
+            "end": round(corte, 2),
             "title": f"Clipe {idx}",
             "hook": "Trecho automático (IA indisponível)",
-            "reason": "Seleção automática por tempo fixo -- IA falhou ou sem resposta.",
+            "reason": "Seleção automática por tempo -- IA falhou ou sem resposta.",
             "category": "",
         })
         idx += 1
-        start = min(corte, video_end)
-
-    if not clips:
-        clips.append({
-            "start": 0.0,
-            "end": round(video_end, 2),
-            "title": "Vídeo completo",
-            "hook": "IA indisponível",
-            "reason": "Fallback -- vídeo inteiro como um clipe.",
-            "category": "",
-        })
+        start = corte
 
     return clips
-
 
 def process_video(
     video_path: str,
@@ -103,14 +86,18 @@ def process_video(
     tone_filter: str | None = None,
     force_retranscribe: bool = True,
     append_mode: bool = False,
+    num_chunks: int | None = None,
 ) -> dict:
     """
-    Roda o pipeline inteiro num vídeo local, em BLOCOS de CHUNK_SECONDS (10 min).
+    Roda o pipeline inteiro num vídeo local, em BLOCOS.
+
+    Se num_chunks for informado, divide o vídeo nesse número exato de blocos
+    (tamanho total / num_chunks). Senão, usa CHUNK_SECONDS (padrão 600s).
 
     Para cada bloco:
       1. Transcreve o áudio do bloco (faster-whisper)
       2. Salva transcrição parcial no disco (não perde se der erro depois)
-      3. Seleciona clipes do bloco com a IA (GLM/Nemotron)
+      3. Seleciona clipes do bloco com a IA (GLM/Nemotron/Google)
       4. Se a IA falhar, gera clipes por tempo fixo (fallback)
       5. Renderiza os clipes do bloco (corte + legenda + thumbnail)
       6. Salva report parcial no disco
@@ -129,7 +116,7 @@ def process_video(
         job_output_dir.mkdir(parents=True, exist_ok=True)
         job_temp_dir.mkdir(parents=True, exist_ok=True)
 
-        report("🎬 Iniciando processamento do vídeo (fluxo por blocos de 10 min)...")
+        report("🎬 Iniciando processamento do vídeo...")
         report(f"📹 Vídeo: {video_path}")
 
         total_duration = _get_audio_duration(video_path)
@@ -137,8 +124,15 @@ def process_video(
             report("⚠️ Não foi possível determinar a duração -- processando como bloco único.")
             total_duration = CHUNK_SECONDS * 10  # assume 100 min no máximo
 
-        num_chunks = math.ceil(total_duration / CHUNK_SECONDS)
-        report(f"📦 Vídeo dividido em {num_chunks} bloco(s) de ~{CHUNK_SECONDS//60}min cada")
+        effective_chunk_size = CHUNK_SECONDS
+        if num_chunks and num_chunks > 0:
+            effective_chunk_size = total_duration / num_chunks
+            num_chunks_calc = num_chunks
+        else:
+            num_chunks_calc = math.ceil(total_duration / CHUNK_SECONDS)
+
+        num_chunks = num_chunks_calc
+        report(f"📦 Vídeo dividido em {num_chunks} bloco(s) de ~{effective_chunk_size/60:.1f}min cada")
 
         max_clips_total = num_clips or config.MAX_CLIPS_PER_VIDEO
         clips_por_bloco = max(1, max_clips_total // num_chunks) if num_chunks > 0 else max_clips_total
@@ -161,9 +155,15 @@ def process_video(
         # LOOP PRINCIPAL POR BLOCOS
         # ==========================================
         for chunk_idx in range(num_chunks):
-            chunk_start = chunk_idx * CHUNK_SECONDS
-            chunk_end = min(chunk_start + CHUNK_SECONDS, total_duration)
+            chunk_start = chunk_idx * effective_chunk_size
+            chunk_end = min(chunk_start + effective_chunk_size, total_duration)
             chunk_dur = chunk_end - chunk_start
+
+            if not os.path.exists(video_path):
+                raise RuntimeError(
+                    f"O vídeo original sumiu do disco no meio do processamento ({video_path}). "
+                    "Provavelmente a pasta do job foi apagada (botão de excluir) enquanto rodava."
+                )
 
             report("=" * 50)
             report(f"📦 BLOCO {chunk_idx + 1}/{num_chunks} ({chunk_start:.0f}s - {chunk_end:.0f}s)")
@@ -225,7 +225,7 @@ def process_video(
                 report(f"✅ {len(clips)} clipes selecionados pela IA neste bloco.")
             except Exception as e:
                 report(f"⚠️ IA falhou na seleção deste bloco: {str(e)}")
-                clips = _fallback_clips(segments, chunk_end, clips_por_bloco)
+                clips = _fallback_clips(segments, chunk_end, clips_por_bloco, chunk_start)
                 report(f"✅ {len(clips)} clipes criados automaticamente (fallback sem IA).")
 
             if not clips:

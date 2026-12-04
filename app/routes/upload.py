@@ -98,6 +98,12 @@ def upload_video():
         except (TypeError, ValueError):
             num_clips = config.MAX_CLIPS_PER_VIDEO
 
+        try:
+            num_chunks = int(request.form.get('num_chunks', ''))
+            num_chunks = max(1, min(num_chunks, 20)) if num_chunks else None
+        except (TypeError, ValueError):
+            num_chunks = None
+
         tone_filter = request.form.get('tone_filter', '').strip() or None
         if tone_filter and tone_filter not in CATEGORY_LABELS.keys():
             tone_filter = None
@@ -118,10 +124,11 @@ def upload_video():
         print(f"✅ Vídeo salvo em: {video_path}")
 
         tone_log = f" ({CATEGORY_LABELS[tone_filter]})" if tone_filter else ""
+        chunks_log = f" | {num_chunks} blocos" if num_chunks else ""
         jobs[job_id] = {
             'status': 'processing',
             'progress': 0,
-            'log': ['🚀 Job criado', f'📹 Vídeo: {safe_filename}', f'🎯 Clipes desejados: {num_clips}{tone_log}'],
+            'log': ['🚀 Job criado', f'📹 Vídeo: {safe_filename}', f'🎯 Clipes desejados: {num_clips}{tone_log}{chunks_log}'],
             'result': None,
             'error': None,
             'video_filename': safe_filename,
@@ -144,6 +151,7 @@ def upload_video():
                     progress_cb=lambda msg: update_progress(jobs, job_id, msg),
                     num_clips=num_clips,
                     tone_filter=tone_filter,
+                    num_chunks=num_chunks,
                 )
 
                 jobs[job_id]['status'] = 'done'
