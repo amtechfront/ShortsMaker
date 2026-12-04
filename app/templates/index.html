@@ -197,5 +197,54 @@
         })();
     </script>
     <script src="/static/js/main.js"></script>
+    <script>
+        // Estimativa de tokens baseada na duração do vídeo
+        var videoInput = document.querySelector('input[name="video"]');
+        var tokenValue = document.getElementById('token-value');
+        var numClipsInput = document.querySelector('input[name="num_clips"]');
+
+        function estimateTokens() {
+            var file = videoInput.files && videoInput.files[0];
+            if (!file) {
+                tokenValue.textContent = '--';
+                return;
+            }
+
+            var url = URL.createObjectURL(file);
+            var media = new Audio();
+            media.src = url;
+            media.onloadedmetadata = function () {
+                var duracaoSegundos = media.duration;
+                var minutos = duracaoSegundos / 60;
+
+                // Estimativa: Whisper gera ~150 palavras/minuto
+                // Cada palavra ≈ 1.3 tokens (entrada para a IA)
+                var tokensEntrada = Math.round(minutos * 150 * 1.3);
+
+                // Saída da IA: ~300 tokens por clipe solicitado
+                var numClips = parseInt(numClipsInput.value) || 10;
+                var tokensSaida = Math.round(numClips * 300);
+
+                var total = tokensEntrada + tokensSaida;
+                tokenValue.textContent = total.toLocaleString('pt-BR') + ' tokens (aprox.)';
+
+                URL.revokeObjectURL(url);
+            };
+            media.onerror = function () {
+                tokenValue.textContent = '--';
+                URL.revokeObjectURL(url);
+            };
+        }
+
+        if (videoInput) {
+            videoInput.addEventListener('change', estimateTokens);
+        }
+        if (numClipsInput) {
+            numClipsInput.addEventListener('input', estimateTokens);
+        }
+
+        // Calcular ao carregar se já houver arquivo (raro, mas seguro)
+        estimateTokens();
+    </script>
 </body>
 </html>
