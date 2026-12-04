@@ -10,6 +10,7 @@ resultados de todos os blocos são combinados no final.
 import json
 import re
 import time
+import requests
 from openai import (
     OpenAI, APIError, APIConnectionError, APITimeoutError,
     RateLimitError, AuthenticationError, PermissionDeniedError, NotFoundError,
@@ -365,6 +366,53 @@ def _wait_seconds_for_rate_limit(error: RateLimitError, attempt: int) -> float:
     return min(20 * (2 ** (attempt - 1)), 120)
 
 
+def _call_google(rotating_client: "ProviderRotator", user_prompt: str, system_prompt: str = SYSTEM_PROMPT) -> str:
+    """Chama a API do Google Gemini via HTTP direto (formato não-OpenAI)."""
+    provider = rotating_client.current
+    base_url = provider.base_url.rstrip("/")
+    model = provider.model
+    api_key = provider.api_key
+
+    url = f"{base_url}/v1beta/models/{model}:generateContent?key={api_key}"
+
+    # Google usa formato contents/parts, não messages/system+user
+    texto = f"{system_prompt}\n\n{user_prompt}"
+    payload = {
+        "contents": [
+            {"parts": [{"text": texto}]}
+        ],
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 6000,
+        },
+    }
+
+    resp = requests.post(url, json=payload, timeout=90)
+    if resp.status_code == 404:
+        from openai import NotFoundError
+        raise NotFoundError(f"Modelo '{model}' não encontrado no Google (404)", response=resp)
+    if resp.status_code == 429:
+        from openai import RateLimitError
+        raise RateLimitError(f"Rate limit no Google (429)", response=resp)
+    if resp.status_code == 401 or resp.status_code == 403:
+        from openai import AuthenticationError
+        raise AuthenticationError(f"Erro de autenticação no Google ({resp.status_code})", response=resp)
+    if not resp.ok:
+        from openai import APIError
+        raise APIError(f"Erro no Google: {resp.status_code} {resp.text[:200]}", request=None, body=None)
+
+    data = resp.json()
+    candidates = data.get("candidates", [])
+    if not candidates:
+        raise ValueError("Google retornou resposta sem candidates")
+
+    content = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+    if not content:
+        raise ValueError("Google retornou conteúdo vazio")
+
+    return content.strip()
+
+
 def _call_glm_with_retry(rotating_client: "_KeyRotatingClient", user_prompt: str, max_retries: int, system_prompt: str = SYSTEM_PROMPT) -> str:
     """
     Chama a API com algumas tentativas extras em caso de timeout/erro transitório/rate
@@ -387,6 +435,11 @@ def _call_glm_with_retry(rotating_client: "_KeyRotatingClient", user_prompt: str
         modelo_usado = rotating_client.current_model
         print(f"[clip_selector] Chamando IA com modelo: {modelo_usado} (tentativa {attempt}/{max_retries})")
         try:
+            # Se for Google, chama via HTTP direto (formato não-OpenAI)
+            if rotating_client.current_is_google:
+                content = _call_google(rotating_client, user_prompt, system_prompt)
+                return content
+
             response = rotating_client.current_client.chat.completions.create(
                 model=modelo_usado,
                 messages=[
@@ -713,13 +766,18 @@ def call_llm_with_retry(
 
     for attempt in range(1, max_retries + 1):
         try:
+            # Se for Google, chama via HTTP direto (formato não-OpenAI)
+            if rotator.current_is_google:
+                content = _call_google(rotator, user_prompt, system_prompt)
+                return content
+
             response = rotator.current_client.chat.completions.create(
                 model=rotator.current_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=6000,  # era 2000; sobra espaço pro raciocínio + JSON
+                max_tokens=config.CLIP_SELECTOR_MAX_TOKENS,
                 temperature=0.7,
                 stream=False,
             )

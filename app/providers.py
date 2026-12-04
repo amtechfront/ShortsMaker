@@ -14,11 +14,12 @@ from openai import OpenAI
 @dataclass
 class ProviderConfig:
     """Configuração de um provedor de IA."""
-    name: str                      # nome exibido (ex: "NVIDIA")
-    provider: str                  # "nvidia", "openai", "groq", "openrouter", ...
+    name: str                      # nome exibido (ex: "NVIDIA", "Google")
+    provider: str                  # "nvidia", "openai", "groq", "openrouter", "google", ...
     api_key: str                   # chave da API
     model: str                     # modelo a ser usado
-    base_url: str                  # URL base da API (compatível OpenAI)
+    base_url: str                  # URL base da API (compatível OpenAI, ou Google)
+    is_google: bool = False        # se é a API do Google Gemini (formato diferente)
     enabled: bool = True           # se está ativo na rotação
 
 
@@ -62,6 +63,10 @@ class ProviderRotator:
         if not model:
             model = "z-ai/glm-5.3-flash"
         return model
+
+    @property
+    def current_is_google(self) -> bool:
+        return bool(self.current.is_google)
 
     def rotate(self) -> None:
         """Avança para o próximo provedor (round-robin)."""

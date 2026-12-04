@@ -26,19 +26,21 @@ def build_providers_from_env() -> list[ProviderConfig]:
     """
     providers = []
 
-    # --- NVIDIA (chaves 1 a 3, compatível com settings existente) ---
+    # --- NVIDIA / Google (chaves 1 a 3, compatível com settings existente) ---
     for i in range(1, 4):
         key = os.getenv(f"GLM_API_KEY_{i}") or (os.getenv("GLM_API_KEY") if i == 1 else "")
         if not key:
             continue
         base = os.getenv(f"GLM_API_BASE_{i}") or os.getenv("GLM_API_BASE", "https://integrate.api.nvidia.com/v1")
         model = os.getenv(f"GLM_MODEL_{i}") or os.getenv("GLM_MODEL", "z-ai/glm-5.3-flash")
+        is_google = "googleapis" in base or "google.com" in base
         providers.append(ProviderConfig(
-            name=f"NVIDIA {i}",
-            provider="nvidia",
+            name=f"Google {i}" if is_google else f"NVIDIA {i}",
+            provider="google" if is_google else "nvidia",
             api_key=key,
             model=model,
             base_url=base,
+            is_google=is_google,
         ))
 
     # --- OpenAI oficial ---
@@ -93,12 +95,14 @@ def build_providers_from_settings() -> list[ProviderConfig]:
         if not key:
             continue
         model = (api_key_models[i] if i < len(api_key_models) else "") or default_model or "z-ai/glm-5.3-flash"
+        is_google = "googleapis" in config.GLM_API_BASE or "google.com" in config.GLM_API_BASE
         providers.append(ProviderConfig(
-            name=f"NVIDIA Chave {i + 1}",
-            provider="nvidia",
+            name=f"Google Chave {i + 1}" if is_google else f"NVIDIA Chave {i + 1}",
+            provider="google" if is_google else "nvidia",
             api_key=key,
             model=model,
             base_url=config.GLM_API_BASE,
+            is_google=is_google,
         ))
 
     return providers
