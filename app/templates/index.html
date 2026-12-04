@@ -35,6 +35,25 @@
                 </div>
 
                 <div class="field">
+                    <label>O que fazer com este vídeo?</label>
+                    <div style="display:flex; gap:var(--space-3); flex-wrap:wrap;">
+                        <label style="display:flex; align-items:center; gap:var(--space-1); cursor:pointer;">
+                            <input type="checkbox" name="process_steps" value="transcrever" checked>
+                            Transcrever áudio (Whisper local)
+                        </label>
+                        <label style="display:flex; align-items:center; gap:var(--space-1); cursor:pointer;">
+                            <input type="checkbox" name="process_steps" value="selecionar_clipes" checked>
+                            Selecionar clipes com IA
+                        </label>
+                        <label style="display:flex; align-items:center; gap:var(--space-1); cursor:pointer;">
+                            <input type="checkbox" name="process_steps" value="renderizar" checked>
+                            Renderizar clipes (corte + legenda + thumbnail)
+                        </label>
+                    </div>
+                    <p class="hint">Marque apenas as etapas que quer executar. Desmarque pra pular e evitar chamadas desnecessárias à API.</p>
+                </div>
+
+                <div class="field">
                     <label>Quantos clipes tentar gerar?</label>
                     <input type="number" name="num_clips" min="1" max="20" value="{{ default_num_clips }}" class="input-field">
                 </div>
@@ -54,6 +73,12 @@
                         {% endfor %}
                     </select>
                     <p class="hint">A IA classifica o tom de cada trecho da transcrição.</p>
+                </div>
+
+                <div class="field" id="token-estimate" style="background:var(--color-surface-hover); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-sm); padding:var(--space-4); margin-top:var(--space-3);">
+                    <strong>🔢 Estimativa de tokens:</strong>
+                    <span id="token-value">--</span>
+                    <p class="hint" style="margin-top:var(--space-1);">Calculado com base na duração do vídeo. A IA só consome tokens na etapa "Selecionar clipes".</p>
                 </div>
 
                 <input type="hidden" name="job_name" id="job-name-field" value="">

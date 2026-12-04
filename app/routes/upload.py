@@ -108,6 +108,10 @@ def upload_video():
         if tone_filter and tone_filter not in CATEGORY_LABELS.keys():
             tone_filter = None
 
+        process_steps = request.form.getlist('process_steps')
+        if not process_steps:
+            process_steps = ['transcrever', 'selecionar_clipes', 'renderizar']
+
         job_name = sanitize_input(request.form.get('job_name', '').strip())[:80]
 
         video_dir = config.INPUT_DIR / job_id
@@ -125,10 +129,11 @@ def upload_video():
 
         tone_log = f" ({CATEGORY_LABELS[tone_filter]})" if tone_filter else ""
         chunks_log = f" | {num_chunks} blocos" if num_chunks else ""
+        steps_log = f" | etapas: {', '.join(process_steps)}"
         jobs[job_id] = {
             'status': 'processing',
             'progress': 0,
-            'log': ['🚀 Job criado', f'📹 Vídeo: {safe_filename}', f'🎯 Clipes desejados: {num_clips}{tone_log}{chunks_log}'],
+            'log': ['🚀 Job criado', f'📹 Vídeo: {safe_filename}', f'🎯 Clipes desejados: {num_clips}{tone_log}{chunks_log}{steps_log}'],
             'result': None,
             'error': None,
             'video_filename': safe_filename,
@@ -137,6 +142,7 @@ def upload_video():
             'ip': request.remote_addr,
             'user_agent': request.headers.get('User-Agent', '')[:100],
             'total_clipes': num_clips,
+            'process_steps': process_steps,
         }
         save_jobs(jobs)
 
@@ -152,6 +158,7 @@ def upload_video():
                     num_clips=num_clips,
                     tone_filter=tone_filter,
                     num_chunks=num_chunks,
+                    process_steps=process_steps,
                 )
 
                 jobs[job_id]['status'] = 'done'

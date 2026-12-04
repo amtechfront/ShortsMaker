@@ -87,6 +87,7 @@ def process_video(
     force_retranscribe: bool = True,
     append_mode: bool = False,
     num_chunks: int | None = None,
+    process_steps: list[str] | None = None,
 ) -> dict:
     """
     Roda o pipeline inteiro num vídeo local, em BLOCOS.
@@ -94,12 +95,18 @@ def process_video(
     Se num_chunks for informado, divide o vídeo nesse número exato de blocos
     (tamanho total / num_chunks). Senão, usa CHUNK_SECONDS (padrão 600s).
 
+    process_steps: lista de etapas a executar. Valores válidos:
+      - 'transcrever': roda Whisper no áudio do bloco
+      - 'selecionar_clipes': chama a IA para escolher trechos
+      - 'renderizar': corta, legendas e thumbnails
+    Se omitido ou vazio, executa todas as três.
+
     Para cada bloco:
-      1. Transcreve o áudio do bloco (faster-whisper)
-      2. Salva transcrição parcial no disco (não perde se der erro depois)
-      3. Seleciona clipes do bloco com a IA (GLM/Nemotron/Google)
+      1. Transcreve o áudio do bloco (faster-whisper) -- se 'transcrever' estiver nas etapas
+      2. Salva transcrição parcial no disco
+      3. Seleciona clipes do bloco com a IA (GLM/Nemotron/Google) -- se 'selecionar_clipes' estiver nas etapas
       4. Se a IA falhar, gera clipes por tempo fixo (fallback)
-      5. Renderiza os clipes do bloco (corte + legenda + thumbnail)
+      5. Renderiza os clipes do bloco (corte + legenda + thumbnail) -- se 'renderizar' estiver nas etapas
       6. Salva report parcial no disco
 
     Se der erro no bloco N, os blocos 1..N-1 já estão renderizados e salvos.
@@ -116,8 +123,12 @@ def process_video(
         job_output_dir.mkdir(parents=True, exist_ok=True)
         job_temp_dir.mkdir(parents=True, exist_ok=True)
 
+        # Etapas a executar (padrão: todas)
+        steps = set(process_steps or ['transcrever', 'selecionar_clipes', 'renderizar'])
+
         report("🎬 Iniciando processamento do vídeo...")
         report(f"📹 Vídeo: {video_path}")
+        report(f"🔧 Etapas ativas: {', '.join(sorted(steps))}")
 
         total_duration = _get_audio_duration(video_path)
         if total_duration <= 0:
@@ -169,24 +180,28 @@ def process_video(
             report(f"📦 BLOCO {chunk_idx + 1}/{num_chunks} ({chunk_start:.0f}s - {chunk_end:.0f}s)")
 
             # --- PASSO 1: Transcrever este bloco ---
-            report("🎤 Transcrevendo áudio do bloco...")
-            try:
-                chunk_result = transcribe_range(
-                    video_path,
-                    start=chunk_start,
-                    duration=chunk_dur,
-                    progress_cb=lambda msg: report(f"   {msg}"),
-                    job_temp_dir=job_temp_dir,
-                    chunk_index=chunk_idx,
-                )
-            except Exception as e:
-                report(f"❌ Erro ao transcrever bloco {chunk_idx + 1}: {str(e)}")
-                report(traceback.format_exc())
-                # Pula este bloco e continua com o próximo
-                continue
-
-            transcript = chunk_result
-            segments = transcript.get("segments", [])
+            if 'transcrever' not in steps:
+                report("⏭️ Pulando transcrição (etapa desmarcada)")
+                segments = []
+                transcript = {"segments": [], "language": "pt"}
+            else:
+                report("🎤 Transcrevendo áudio do bloco...")
+                try:
+                    chunk_result = transcribe_range(
+                        video_path,
+                        start=chunk_start,
+                        duration=chunk_dur,
+                        progress_cb=lambda msg: report(f"   {msg}"),
+                        job_temp_dir=job_temp_dir,
+                        chunk_index=chunk_idx,
+                    )
+                    transcript = chunk_result
+                    segments = transcript.get("segments", [])
+                except Exception as e:
+                    report(f"❌ Erro ao transcrever bloco {chunk_idx + 1}: {str(e)}")
+                    report(traceback.format_exc())
+                    # Pula este bloco e continua com o próximo
+                    continue
 
             # Salva transcript parcial acumulado (pra retomada futura)
             partial_path = job_temp_dir / "transcript_accumulated.json"
@@ -210,23 +225,28 @@ def process_video(
             report(f"✅ Bloco {chunk_idx + 1} transcrito ({len(segments)} segmentos)")
 
             # --- PASSO 2: Selecionar clipes deste bloco com a IA ---
-            report("🧠 Pedindo pra IA selecionar os melhores trechos deste bloco...")
-            clips = []
-            try:
-                def clip_selector_progress(fraction, msg):
-                    report(f"   {msg}")
-
-                clips = select_clips(
-                    transcript,
-                    progress_cb=clip_selector_progress,
-                    max_clips_override=clips_por_bloco,
-                    tone_filter=tone_filter,
-                )
-                report(f"✅ {len(clips)} clipes selecionados pela IA neste bloco.")
-            except Exception as e:
-                report(f"⚠️ IA falhou na seleção deste bloco: {str(e)}")
+            if 'selecionar_clipes' not in steps:
+                report("⏭️ Pulando seleção de clipes com IA (etapa desmarcada)")
                 clips = _fallback_clips(segments, chunk_end, clips_por_bloco, chunk_start)
-                report(f"✅ {len(clips)} clipes criados automaticamente (fallback sem IA).")
+                report(f"✅ {len(clips)} clipe(s) criados automaticamente (sem IA).")
+            else:
+                report("🧠 Pedindo pra IA selecionar os melhores trechos deste bloco...")
+                clips = []
+                try:
+                    def clip_selector_progress(fraction, msg):
+                        report(f"   {msg}")
+
+                    clips = select_clips(
+                        transcript,
+                        progress_cb=clip_selector_progress,
+                        max_clips_override=clips_por_bloco,
+                        tone_filter=tone_filter,
+                    )
+                    report(f"✅ {len(clips)} clipes selecionados pela IA neste bloco.")
+                except Exception as e:
+                    report(f"⚠️ IA falhou na seleção deste bloco: {str(e)}")
+                    clips = _fallback_clips(segments, chunk_end, clips_por_bloco, chunk_start)
+                    report(f"✅ {len(clips)} clipe(s) criados automaticamente (fallback sem IA).")
 
             if not clips:
                 report(f"⚠️ Nenhum clipe gerado para o bloco {chunk_idx + 1}, pulando.")
@@ -234,67 +254,88 @@ def process_video(
 
             # --- PASSO 3: Renderizar clipes deste bloco ---
             total_clips_bloco = len(clips)
-            for i, clip in enumerate(clips, start=1):
-                try:
+            if 'renderizar' not in steps:
+                report("⏭️ Pulando renderização (etapa desmarcada)")
+                # Ainda assim salva os clipes no report sem renderizar arquivo
+                for i, clip in enumerate(clips, start=1):
                     start, end = clip["start"], clip["end"]
                     title = clip.get("title", f"clip_{index_offset + i}")
                     file_number = index_offset + i
-
-                    percent = 55 + (i / total_clips_bloco) * 40
-                    report(f"🎬 Renderizando clipe {i}/{total_clips_bloco}: '{title}' ({start:.1f}s - {end:.1f}s)")
-                    report(f"⏳ {int(percent)}% - Renderizando...")
-
-                    # Gera legendas
-                    ass_path = None
-                    words = []
-                    if config.BURN_SUBTITLES:
-                        words = words_for_range(transcript, start, end)
-                        ass_path = str(job_temp_dir / f"clip_{file_number}.ass")
-                        save_ass_file(words, start, ass_path)
-
-                    # Remove acentos do nome do arquivo
-                    normalized_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
-                    safe_title = "".join(c for c in normalized_title if c.isalnum() or c in " -_").strip().replace(" ", "_")[:50]
-                    output_filename = f"{file_number:02d}_{safe_title or 'clip'}.mp4"
-                    output_path = str(job_output_dir / output_filename)
-
-                    # Renderiza o clipe
-                    cut_and_reformat(
-                        source_video=video_path,
-                        start=start,
-                        end=end,
-                        output_path=output_path,
-                        ass_subtitle_path=ass_path,
-                    )
-
-                    # Gera thumbnail automático
-                    try:
-                        generate_thumbnail_for_clip(
-                            {"path": output_path, "title": title},
-                            job_id,
-                        )
-                    except Exception as e:
-                        report(f"⚠️ Falha ao gerar thumbnail do clipe {i}: {e}")
-
                     results.append({
                         "index": file_number - 1,
-                        "file": output_filename,
-                        "path": output_path,
+                        "file": None,
+                        "path": None,
                         "start": start,
                         "end": end,
                         "duration": round(end - start, 1),
                         "title": title,
                         "hook": clip.get("hook", ""),
                         "reason": clip.get("reason", ""),
-                        "words": words,
+                        "words": [],
                     })
+                report(f"✅ {len(clips)} clipe(s) listado(s) no report sem renderizar arquivo.")
+            else:
+                for i, clip in enumerate(clips, start=1):
+                    try:
+                        start, end = clip["start"], clip["end"]
+                        title = clip.get("title", f"clip_{index_offset + i}")
+                        file_number = index_offset + i
 
-                    report(f"✅ Clipe {i}/{total_clips_bloco} renderizado com sucesso!")
+                        percent = 55 + (i / total_clips_bloco) * 40
+                        report(f"🎬 Renderizando clipe {i}/{total_clips_bloco}: '{title}' ({start:.1f}s - {end:.1f}s)")
+                        report(f"⏳ {int(percent)}% - Renderizando...")
 
-                except Exception as e:
-                    report(f"❌ Erro ao renderizar clipe {i}: {str(e)}")
-                    report(traceback.format_exc())
-                    continue
+                        # Gera legendas
+                        ass_path = None
+                        words = []
+                        if config.BURN_SUBTITLES:
+                            words = words_for_range(transcript, start, end)
+                            ass_path = str(job_temp_dir / f"clip_{file_number}.ass")
+                            save_ass_file(words, start, ass_path)
+
+                        # Remove acentos do nome do arquivo
+                        normalized_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+                        safe_title = "".join(c for c in normalized_title if c.isalnum() or c in " -_").strip().replace(" ", "_")[:50]
+                        output_filename = f"{file_number:02d}_{safe_title or 'clip'}.mp4"
+                        output_path = str(job_output_dir / output_filename)
+
+                        # Renderiza o clipe
+                        cut_and_reformat(
+                            source_video=video_path,
+                            start=start,
+                            end=end,
+                            output_path=output_path,
+                            ass_subtitle_path=ass_path,
+                        )
+
+                        # Gera thumbnail automático
+                        try:
+                            generate_thumbnail_for_clip(
+                                {"path": output_path, "title": title},
+                                job_id,
+                            )
+                        except Exception as e:
+                            report(f"⚠️ Falha ao gerar thumbnail do clipe {i}: {e}")
+
+                        results.append({
+                            "index": file_number - 1,
+                            "file": output_filename,
+                            "path": output_path,
+                            "start": start,
+                            "end": end,
+                            "duration": round(end - start, 1),
+                            "title": title,
+                            "hook": clip.get("hook", ""),
+                            "reason": clip.get("reason", ""),
+                            "words": words,
+                        })
+
+                        report(f"✅ Clipe {i}/{total_clips_bloco} renderizado com sucesso!")
+
+                    except Exception as e:
+                        report(f"❌ Erro ao renderizar clipe {i}: {str(e)}")
+                        report(traceback.format_exc())
+                        continue
 
             index_offset += total_clips_bloco
 
