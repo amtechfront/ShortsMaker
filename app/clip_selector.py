@@ -28,10 +28,12 @@ potencial de retenção e viralização.
 
 Critérios para um bom trecho:
 - Tem um "gancho" (hook) forte nos primeiros 2-3 segundos, ou pode ser recortado pra ter um
-- É uma unidade de sentido completa (não corta uma ideia no meio)
+- É uma unidade de sentido completa: COMEÇA no início de uma frase e TERMINA no fim de uma frase (nunca corta no meio de uma palavra ou ideia)
 - Gera curiosidade, emoção, humor, polêmica saudável, ou entrega um insight valioso e direto
 - Duração dentro do intervalo pedido
 - Evita trechos que dependem de contexto explicado só antes, fora do corte
+
+IMPORTANTE: olhe os timestamps dos segmentos de transcrição. O "start" do clipe deve coincidir (ou ficar bem próximo) do início de um segmento falado, e o "end" deve coincidir com o fim de um segmento falado. Não informe start/end que caiam no meio de um segmento.
 
 Além disso, classifique CADA clipe numa categoria de tom/emoção predominante, escolhendo
 UMA das opções abaixo (a que melhor descreve o trecho):
@@ -474,6 +476,55 @@ def _parse_clips_json(raw_text: str) -> list[dict]:
     return valid_clips
 
 
+def _snap_to_segment_boundaries(clips: list[dict], segments: list[dict], max_snap_seconds: float = 3.0) -> list[dict]:
+    """
+    Ajusta o start/end de cada clipe para bater com os limites dos segmentos
+    do Whisper, evitando cortes no meio de uma frase ou palavra falada.
+
+    Se o start/end escolhido pela IA estiver a menos de max_snap_seconds de um
+    limite de segmento, alinha ele pra esse limite. Se não houver segmento
+    próximo, mantém o valor original da IA (não inventa corte).
+    """
+    if not segments or not clips:
+        return clips
+
+    # Coleta todos os limites (start e end) dos segmentos da transcrição
+    boundaries = []
+    for seg in segments:
+        boundaries.append(seg["start"])
+        boundaries.append(seg["end"])
+    boundaries = sorted(set(boundaries))
+
+    def _snap_value(val: float) -> float:
+        best = val
+        best_diff = max_snap_seconds
+        for b in boundaries:
+            diff = abs(val - b)
+            if diff < best_diff:
+                best = b
+                best_diff = diff
+        return best
+
+    snapped = []
+    for c in clips:
+        new_start = _snap_value(c["start"])
+        new_end = _snap_value(c["end"])
+        # Garante que end continua depois de start depois do snap
+        if new_end <= new_start:
+            # Se colapsou, tenta estender o end pro próximo boundary depois
+            for b in boundaries:
+                if b > new_start:
+                    new_end = b
+                    break
+            if new_end <= new_start:
+                new_end = new_start + config.MIN_CLIP_SECONDS
+        c["start"] = round(new_start, 2)
+        c["end"] = round(new_end, 2)
+        snapped.append(c)
+
+    return snapped
+
+
 def _filter_overlapping(clips: list[dict], exclude_ranges: list[tuple[float, float]] | None, max_overlap_ratio: float = 0.4) -> list[dict]:
     """
     Remove clipes que sobrepõem demais com trechos já usados antes -- a IA
@@ -578,6 +629,13 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
     # regra do prompt, então corrige aqui em código.
     video_start = 0.0
     video_end = segments[-1]["end"] if segments else 0.0
+
+    # Trava de código: alinha start/end aos limites dos segmentos do Whisper
+    # pra não cortar no meio de uma frase/palavra falada.
+    all_clips = _snap_to_segment_boundaries(all_clips, segments, max_snap_seconds=3.0)
+
+    # Trava de verdade pro mínimo de segundos -- a IA nem sempre obedece a
+    # regra do prompt, então corrige aqui em código.
     all_clips = _enforce_min_duration(all_clips, video_start, video_end)
 
     # Limita ao total desejado no final (mantém a ordem: melhores de cada bloco primeiro)
