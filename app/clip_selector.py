@@ -230,12 +230,51 @@ def _build_user_prompt(segments: list[dict], language: str, max_clips_this_chunk
 
     tone_instruction = ""
     if tone_filter and tone_filter in CATEGORY_LABELS:
-        tone_instruction = (
-            f"\nIMPORTANTE: o usuário só quer clipes da categoria \"{tone_filter}\" "
-            f"({CATEGORY_LABELS[tone_filter]}). Se esse trecho não tiver nenhum momento "
-            f"nessa categoria, retorne uma lista de clipes vazia para ele — não force um "
-            f"clipe que não se encaixe de verdade.\n"
-        )
+        tone_instructions = {
+            "engracado": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"engracado\" (😂 Engraçado). "
+                "Procure trechos com: piada, trocadilho, sarcasmo, situação cômica, risada, "
+                "comentário engraçado, reação hilária, momento descontraído. "
+                "O gancho deve ser algo engraçado nos primeiros 2-3 segundos. "
+                "Se não houver momento engraçado, retorne lista vazia — não force."
+            ),
+            "serio": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"serio\" (🎯 Sério). "
+                "Procure trechos com: informação técnica, explicação, conselho direto, "
+                "conteúdo educativo, fato relevante, assunto sério sem apelo emocional. "
+                "O gancho deve ser uma afirmação forte ou pergunta intrigante. "
+                "Se não houver momento sério, retorne lista vazia — não force."
+            ),
+            "emocionante": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"emocionante\" (🥹 Emocionante). "
+                "Procure trechos com: história tocante, momento de empatia, superação, "
+                "reconhecimento, agradecimento, despedida, cena que gera comoção. "
+                "O gancho deve ser uma frase emotiva ou revelação pessoal. "
+                "Se não houver momento emocionante, retorne lista vazia — não force."
+            ),
+            "polemico": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"polemico\" (🔥 Polêmico). "
+                "Procure trechos com: opinião controversa, debate, crítica, discordância, "
+                "posição forte contra algo, afirmação que gera discussão, confronto de ideias. "
+                "O gancho deve ser uma declaração polêmica ou desafiadora. "
+                "Se não houver momento polêmico, retorne lista vazia — não force."
+            ),
+            "surpreendente": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"surpreendente\" (😲 Surpreendente). "
+                "Procure trechos com: revelação, plot twist, informação chocante, inesperada, "
+                "curiosidade incrível, fato que ninguém espera, reação de surpresa. "
+                "O gancho deve ser a revelação ou a informação inesperada. "
+                "Se não houver momento surpreendente, retorne lista vazia — não force."
+            ),
+            "motivacional": (
+                "\nIMPORTANTE: o usuário só quer clipes da categoria \"motivacional\" (💪 Motivacional). "
+                "Procure trechos com: conselho de superação, incentivo, mensagem de ânimo, "
+                "história de sucesso, superação de obstáculo, frase de força de vontade. "
+                "O gancho deve ser uma frase motivadora ou chamada à ação. "
+                "Se não houver momento motivacional, retorne lista vazia — não force."
+            ),
+        }
+        tone_instruction = tone_instructions[tone_filter] + "\n"
 
     exclude_instruction = ""
     relevant_excludes = [
