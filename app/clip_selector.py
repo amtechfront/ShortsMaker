@@ -390,16 +390,16 @@ def _call_google(rotating_client: "ProviderRotator", user_prompt: str, system_pr
     resp = requests.post(url, json=payload, timeout=90)
     if resp.status_code == 404:
         from openai import NotFoundError
-        raise NotFoundError(f"Modelo '{model}' não encontrado no Google (404)", request=None, body=None, response=resp)
+        raise NotFoundError(f"Modelo '{model}' não encontrado no Google (404)", body=None, response=resp)
     if resp.status_code == 429:
         from openai import RateLimitError
-        raise RateLimitError(f"Rate limit no Google (429)", request=None, body=None, response=resp)
+        raise RateLimitError(f"Rate limit no Google (429)", body=None, response=resp)
     if resp.status_code == 401 or resp.status_code == 403:
         from openai import AuthenticationError
-        raise AuthenticationError(f"Erro de autenticação no Google ({resp.status_code})", request=None, body=None, response=resp)
+        raise AuthenticationError(f"Erro de autenticação no Google ({resp.status_code})", body=None, response=resp)
     if not resp.ok:
         from openai import APIError
-        raise APIError(f"Erro no Google: {resp.status_code} {resp.text[:200]}", request=None, body=None, response=resp)
+        raise APIError(f"Erro no Google: {resp.status_code} {resp.text[:200]}", request=None, body=None)
 
     data = resp.json()
     candidates = data.get("candidates", [])
