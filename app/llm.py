@@ -108,19 +108,22 @@ def build_rotator(timeout: float = 90.0) -> ProviderRotator:
     """
     Cria o rotator de provedores.
 
-    Prioridade: settings.json (interface web) primeiro, depois variáveis de ambiente.
-    Se não houver nada configurado, levanta erro.
+    Prioridade: variaveis de ambiente (.env) primeiro, depois settings.json
+    (interface web). Isso garante que o .env -- que eh a configuracao padrao
+    do projeto -- seja respeitado, e nao sobrescrito acidentalmente por
+    valores parciais ou invalidos salvos na tela de Configuracoes.
     """
-    providers = build_providers_from_settings()
+    # 1. .env tem prioridade (configuracao padrao do projeto)
+    providers = build_providers_from_env()
 
-    # Se settings.json estiver vazio, cai pro .env
+    # 2. Se nao tiver nada configurado no .env, cai pro settings.json
     if not providers:
-        providers = build_providers_from_env()
+        providers = build_providers_from_settings()
 
     if not providers:
         raise RuntimeError(
             "Nenhum provedor de IA configurado. "
-            "Defina GLM_API_KEY no .env ou adicione chaves em Configurações → API."
+            "Defina GLM_API_KEY no .env ou adicione chaves em Configuracoes -> API."
         )
 
     return ProviderRotator(providers, timeout=timeout)
