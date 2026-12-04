@@ -32,7 +32,7 @@ def build_providers_from_env() -> list[ProviderConfig]:
         if not key:
             continue
         base = os.getenv(f"GLM_API_BASE_{i}") or os.getenv("GLM_API_BASE", "https://integrate.api.nvidia.com/v1")
-        model = os.getenv(f"GLM_MODEL_{i}") or os.getenv("GLM_MODEL", "z-ai/glm-5.3-flash")
+        model = os.getenv(f"GLM_MODEL_{i}") or os.getenv("GLM_MODEL", "nvidia/nemotron-3.5-bolt-e4b-bf16")
         providers.append(ProviderConfig(
             name=f"NVIDIA {i}",
             provider="nvidia",
