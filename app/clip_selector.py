@@ -12,11 +12,15 @@ import re
 import time
 from openai import (
     OpenAI, APIError, APIConnectionError, APITimeoutError,
-    RateLimitError, AuthenticationError, PermissionDeniedError,
+    RateLimitError, AuthenticationError, PermissionDeniedError, NotFoundError,
 )
 from app import config
 from app import settings as app_settings
 from app.llm import build_rotator
+
+# Modelo de fallback quando o modelo configurado (.env / settings) não existe
+# na API da NVIDIA (erro 404). O z-ai/glm-5.2 é o padrão original que funciona.
+FALLBACK_MODEL = "z-ai/glm-5.2"
 
 SYSTEM_PROMPT = """Você é um editor de vídeo especialista em criar Shorts/Reels virais para YouTube, \
 TikTok e Instagram. Você analisa transcrições com timestamps e identifica os trechos com maior \
@@ -288,7 +292,10 @@ class _KeyRotatingClient:
 
     @property
     def current_model(self) -> str:
-        return self.models[self.current_index]
+        model = self.models[self.current_index] or ""
+        if not model:
+            model = "z-ai/glm-5.2"  # fallback pro modelo padrão que funciona na NVIDIA
+        return model
 
     def rotate(self):
         """Passa pra próxima chave da lista (round-robin)."""
@@ -326,15 +333,21 @@ def _call_glm_with_retry(rotating_client: "_KeyRotatingClient", user_prompt: str
 
     Cada chave usa o SEU PRÓPRIO modelo (rotating_client.current_model) -- importante
     quando as chaves são de contas diferentes, cada uma liberada pra um modelo.
+
+    Se o modelo configurado der 404 (não existe na API), tenta uma vez com o
+    modelo de fallback (FALLBACK_MODEL) antes de desistir.
     """
     last_error = None
     keys_tried_this_round = 0
     total_keys = len(rotating_client.clients)
+    tried_fallback = False
 
     for attempt in range(1, max_retries + 1):
+        modelo_usado = rotating_client.current_model
+        print(f"[clip_selector] Chamando IA com modelo: {modelo_usado} (tentativa {attempt}/{max_retries})")
         try:
             response = rotating_client.current_client.chat.completions.create(
-                model=rotating_client.current_model,
+                model=modelo_usado,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}
@@ -344,6 +357,20 @@ def _call_glm_with_retry(rotating_client: "_KeyRotatingClient", user_prompt: str
                 stream=False
             )
             return response.choices[0].message.content.strip()
+
+        except NotFoundError as e:
+            # 404: modelo não existe na API. Não adianta retry com o mesmo modelo.
+            # Tenta uma vez com o modelo de fallback, se ainda não tentou.
+            last_error = e
+            print(f"⚠️ Modelo '{modelo_usado}' não encontrado na API (404). ", end="")
+            if not tried_fallback:
+                tried_fallback = True
+                print(f"Tentando com modelo de fallback '{FALLBACK_MODEL}'...")
+                # Força o modelo de fallback na chave atual
+                rotating_client.models[rotating_client.current_index] = FALLBACK_MODEL
+                continue
+            print(f"Fallback '{FALLBACK_MODEL}' também falhou. Desistindo.")
+            break
 
         except (RateLimitError, AuthenticationError, PermissionDeniedError) as e:
             last_error = e
