@@ -58,7 +58,10 @@ class ProviderRotator:
 
     @property
     def current_model(self) -> str:
-        return self.current.model
+        model = self.current.model or ""
+        if not model:
+            model = "z-ai/glm-5.2"
+        return model
 
     def rotate(self) -> None:
         """Avança para o próximo provedor (round-robin)."""
