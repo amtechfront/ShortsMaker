@@ -61,7 +61,7 @@ os.environ['SYMLINKS'] = 'false'
 # ==========================================
 GLM_API_KEY = os.getenv("GLM_API_KEY", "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")
 GLM_API_BASE = os.getenv("GLM_API_BASE", "https://integrate.api.nvidia.com/v1")
-GLM_MODEL = os.getenv("GLM_MODEL", "nvidia/nemotron-3.5-bolt-e4b-bf16")
+GLM_MODEL = os.getenv("GLM_MODEL", "z-ai/glm-5.3-flash")
 
 # Timeout por chamada à IA (segundos) — mais curto que o timeout interno da API,
 # pra falhar rápido e deixar o retry/chunking do clip_selector assumirem.
