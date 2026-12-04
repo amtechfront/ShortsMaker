@@ -20,7 +20,7 @@ from app.llm import build_rotator
 
 # Modelo de fallback quando o modelo configurado (.env / settings) não existe
 # na API da NVIDIA (erro 404). O z-ai/glm-5.2 é o padrão original que funciona.
-FALLBACK_MODEL = "z-ai/glm-5.2"
+FALLBACK_MODEL = "z-ai/glm-5.3-flash"
 
 SYSTEM_PROMPT = """Você é um editor de vídeo especialista em criar Shorts/Reels virais para YouTube, \
 TikTok e Instagram. Você analisa transcrições com timestamps e identifica os trechos com maior \
