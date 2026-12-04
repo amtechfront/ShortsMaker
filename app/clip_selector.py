@@ -684,6 +684,10 @@ def select_clips(transcript: dict, progress_cb=None, max_clips_override: int | N
     return all_clips[:max_clips_total]
 
 
+class EmptyResponseError(Exception):
+    """A API respondeu sem erro, mas com o texto vazio."""
+
+
 def call_llm_with_retry(
     rotator: "ProviderRotator",
     user_prompt: str,
@@ -715,14 +719,30 @@ def call_llm_with_retry(
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=2000,
+                max_tokens=6000,  # era 2000; sobra espaço pro raciocínio + JSON
                 temperature=0.7,
                 stream=False,
             )
-            content = response.choices[0].message.content
-            if not content:
-                raise ValueError("API retornou conteúdo vazio (None ou string vazia)")
+            choice = response.choices[0]
+            content = choice.message.content
+            if not content or not content.strip():
+                reasoning = (getattr(choice.message, "reasoning_content", None)
+                             or getattr(choice.message, "reasoning", None))
+                raise EmptyResponseError(
+                    f"finish_reason={choice.finish_reason}, "
+                    f"tinha_raciocinio={'sim' if reasoning else 'nao'}, "
+                    f"usage={getattr(response, 'usage', None)}"
+                )
             return content.strip()
+
+        except EmptyResponseError as e:
+            last_error = e
+            wait = min(3 * attempt, 15)
+            print(f"⚠️ Resposta vazia na tentativa {attempt}/{max_retries} ({e}). Tentando de novo em {wait}s...")
+            if attempt < max_retries:
+                time.sleep(wait)
+                if rotator.has_multiple():
+                    rotator.rotate()
 
         except (RateLimitError, AuthenticationError, PermissionDeniedError) as e:
             last_error = e
