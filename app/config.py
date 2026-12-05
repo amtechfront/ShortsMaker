@@ -71,6 +71,9 @@ CLIP_SELECTOR_MAX_RETRIES = int(os.getenv("CLIP_SELECTOR_MAX_RETRIES", 5))
 # Tamanho de cada bloco da transcrição (em segundos) mandado por vez pra IA.
 # Vídeos longos são divididos em blocos desse tamanho pra evitar timeout (erro 504)
 # de mandar a transcrição inteira de uma vez.
+# Limite de tokens da RESPOSTA da IA por chamada (raciocínio + JSON). Se a resposta
+# vier vazia com finish_reason=length no log, suba esse valor.
+CLIP_SELECTOR_MAX_TOKENS = int(os.getenv("CLIP_SELECTOR_MAX_TOKENS", 8000))
 CLIP_SELECTOR_CHUNK_SECONDS = float(os.getenv("CLIP_SELECTOR_CHUNK_SECONDS", 480))
 # Pausa (em segundos) entre uma chamada de bloco e a próxima, pra não estourar
 # o limite de requisições por minuto da API mesmo quando os blocos anteriores

@@ -233,6 +233,9 @@ def delete_job(job_id):
     if error:
         return jsonify({'error': error}), status
 
+    if job.get('status') == 'processing':
+        return jsonify({'error': 'Esse job ainda está processando. Espere terminar antes de excluir.'}), 409
+
     errors = []
     for base_dir in (config.INPUT_DIR, config.OUTPUT_DIR, config.TEMP_DIR):
         job_dir = base_dir / job_id
@@ -264,12 +267,15 @@ def delete_all_jobs():
         if base_dir.exists():
             for job_dir in base_dir.iterdir():
                 if job_dir.is_dir() and len(job_dir.name) == 8:
+                    if jobs.get(job_dir.name, {}).get('status') == 'processing':
+                        continue  # não apaga job que ainda está rodando
                     try:
                         shutil.rmtree(job_dir)
                     except Exception as e:
                         print(f"⚠️ Erro ao apagar {job_dir}: {e}")
 
-    jobs.clear()
+    for jid in [k for k, v in jobs.items() if v.get('status') != 'processing']:
+        del jobs[jid]
     save_jobs(jobs)
 
     return redirect(url_for('index'))
